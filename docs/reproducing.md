@@ -17,7 +17,7 @@ The same scope runs in [GitHub Actions](../.github/workflows/verify.yml). The CP
 
 ## 2. Reconstruct the right source tree
 
-### Current flagship line: SR950 Hyper v14.6 (`llama.cpp` `b13005`, single patch)
+### Current flagship line: SR950 Hyper v14.7 (`llama.cpp` `b13005`, single patch)
 
 For DeepSeek-V4.1-Flash (`748B-A16B`, `1017` / `1214`), `Kimi-K3.1-Pro-General` (`1.76T` expert-pruned derivative of Moonshot's `2.8T` checkpoint, retaining full `~104–105B` active/token), and Qwen4-35B-A3B on any 2-, 4-, or 8-socket Linux AVX-512 VNNI host, reconstruct the engine directly from upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`) with a single patch:
 
@@ -25,8 +25,8 @@ For DeepSeek-V4.1-Flash (`748B-A16B`, `1017` / `1214`), `Kimi-K3.1-Pro-General` 
 PROJECT_ROOT="$PWD"
 git clone https://github.com/ggml-org/llama.cpp.git /path/to/llama-hyper-work
 git -C /path/to/llama-hyper-work checkout --detach 0a069810e605f3d5486bfea489164dba46647614
-git -C /path/to/llama-hyper-work apply --check "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.6.patch"
-git -C /path/to/llama-hyper-work apply "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.6.patch"
+git -C /path/to/llama-hyper-work apply --check "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.7.patch"
+git -C /path/to/llama-hyper-work apply "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.7.patch"
 
 cmake -S /path/to/llama-hyper-work -B /path/to/llama-hyper-work/build-hyper \
   -DCMAKE_BUILD_TYPE=Release \
@@ -37,7 +37,7 @@ cmake -S /path/to/llama-hyper-work -B /path/to/llama-hyper-work/build-hyper \
 cmake --build /path/to/llama-hyper-work/build-hyper -j --target llama-server
 ```
 
-Verify all five Hyper v14.6 `x16` kernels (`MXFP4`, `Q8_0`, `Q4_K`, `Q5_K`, `Q6_K`, `NR=1..12`) with [`tools/test_hyper_v146_x16.cpp`](../tools/test_hyper_v146_x16.cpp) (`288/288` nonzero bit-exact cases `0.000e+00` after `ggml_cpu_init()`) or [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp), and configure `DEVICES`, `TENSOR_SPLIT`, and `THREADS` for your server using [hardware sizing & deployment](hardware-sizing-and-deployment.md) and [`profiles/`](../profiles/README.md).
+Verify the Hyper v14.7 dual `gate+up` and dense `Q8_0`/`MXFP4` `prepk` kernels with [`tools/test_hyper_v147_x16.cpp`](../tools/test_hyper_v147_x16.cpp) (`137,280/137,280` nonzero bit-exact values, `max_diff=0.000e+00` after `ggml_cpu_init()`), plus [`tools/test_hyper_v146_x16.cpp`](../tools/test_hyper_v146_x16.cpp) (`288/288` cases) and [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp). Configure `DEVICES`, `TENSOR_SPLIT`, and `THREADS` for your server using [hardware sizing & deployment](hardware-sizing-and-deployment.md) and [`profiles/`](../profiles/README.md).
 
 ### Historical September 2026 source bundles
 

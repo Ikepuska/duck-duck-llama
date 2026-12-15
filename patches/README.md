@@ -12,7 +12,8 @@ it can be audited, reproduced, and rebased deliberately.
 
 | Patch | Pinned llama.cpp base | Scope |
 | --- | --- | --- |
-| [`llama.cpp-b13005-sr950-hyper-v14.6.patch`](llama.cpp-b13005-sr950-hyper-v14.6.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | **Latest:** SR950 Hyper v14.6 unified engine patch (57 files): everything in v14.5 plus zero-inner-loop-spill `Q4_K`/`Q5_K`/`Q6_K` AVX-512 VNNI kernels (`NR=1..12`, zero-`vpmulld` `Q4_K`, up to +98.3% on 15 cores), dense `Q8K_PREPK`, 3D `MUL_MAT` `NF4-prepk`, `MOE_TILE_BATCH` 256-row clamp (+50.2% `MXFP4` gate+up prefill), and `MXFP4`/`Q8_0` decode pack-threshold tuning (+6–18.8%). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
+| [`llama.cpp-b13005-sr950-hyper-v14.7.patch`](llama.cpp-b13005-sr950-hyper-v14.7.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | **Latest:** SR950 Hyper v14.7 unified engine patch (57 files): everything in v14.6 plus shared-`ypk` fused dual `gate+up` GEMM across all 7 `x16` formats (`+8.4–21.5%` 15-core `MXFP4` decode/verify, `+8.9%` / `4,255 GOPS` prefill, `+16.7–19.8%` Kimi `Q2_K`/`Q3_K`), Kimi `Q2_K`/`Q3_K` `nb <= 32` (`K=7168`) L1-prepack fix, and zero-false-sharing once-per-op `Q8_0`/`MXFP4` dense activation prepacking (`+14.6–48.4%` single-core `Q8_0`, `+5.2%` Qwen4 cold 4.2K prefill to `231.95 tok/s`, `+6.1%` coding decode to `31.79 tok/s`). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
+| [`llama.cpp-b13005-sr950-hyper-v14.6.patch`](llama.cpp-b13005-sr950-hyper-v14.6.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.6 unified engine patch (57 files): everything in v14.5 plus zero-inner-loop-spill `Q4_K`/`Q5_K`/`Q6_K` AVX-512 VNNI kernels (`NR=1..12`, zero-`vpmulld` `Q4_K`, up to +98.3% on 15 cores), dense `Q8K_PREPK`, 3D `MUL_MAT` `NF4-prepk`, `MOE_TILE_BATCH` 256-row clamp (+50.2% `MXFP4` gate+up prefill), and `MXFP4`/`Q8_0` decode pack-threshold tuning (+6–18.8%). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
 | [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](llama.cpp-b13005-sr950-hyper-v14.5.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.5 unified engine patch (57 files): 4-socket NUMA TP + 64-aligned FFN balance, zero-AllReduce META TP LoRA & 16× smaller `ffn_moe_out` PARTIAL AllReduce, zero-spill L1-prepacked AVX-512 VNNI kernels (`NF4`/`Q2_K`/`Q3_K`/`MXFP4`/`Q8_0` `NR=1..12`), 10× transposed AVX-512 `LIGHTNING_INDEXER`, 4.7× sparse DSA `FA_GQA` compaction + zero-copy two-seg `FA_GQA`, fused Kimi/DSV4/MoE ops, 4-beam Markov-tree DSpark (`seq_rm_tree`, `fc.weight` `BF16→NF4-prepk`), and confidence-weighted MoE-Spec batch pooling. [Case study](../docs/case-studies/sr950-hyper-v14.md) |
 | [`llama.cpp-b249-cpu-numa.patch`](llama.cpp-b249-cpu-numa.patch) | `3173a56471c1753650cd806694145ffd6dcace67` (build 249) | Linux per-socket CPU devices, asynchronous execution, Meta fixes, direct F32 collective |
 | [`llama.cpp-b249-qwen4exp-mtp.patch`](llama.cpp-b249-qwen4exp-mtp.patch) | `3173a56471c1753650cd806694145ffd6dcace67` (build 249) | Qwen3.8/Qwen4 experimental conversion, architecture, and detached MTP-sidecar support |
@@ -55,9 +56,9 @@ is documented separately in [`PORTING.md`](PORTING.md). The build-249 CPU-NUMA
 patch has been verified to apply cleanly onto the `glm5next` support line
 (base `2e0e57f1`), which is a different lineage from its own base.
 
-## SR950 Hyper v14.6 (`llama.cpp-b13005-sr950-hyper-v14.6.patch`)
+## SR950 Hyper v14.7 (`llama.cpp-b13005-sr950-hyper-v14.7.patch`)
 
-`llama.cpp-b13005-sr950-hyper-v14.6.patch` (superseding `v14.5`, retained alongside it for reproducibility) is a single self-contained delta against upstream
+`llama.cpp-b13005-sr950-hyper-v14.7.patch` (superseding `v14.6` and `v14.5`, both retained alongside it for reproducibility) is a single self-contained delta against upstream
 `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`). It requires no earlier
 patch layers and applies cleanly with `git apply --check`.
 
@@ -67,8 +68,8 @@ Apply and build on an AVX-512 VNNI Linux host (Cascade Lake-SP or newer):
 git clone https://github.com/ggml-org/llama.cpp.git
 cd llama.cpp
 git checkout 0a069810e605f3d5486bfea489164dba46647614
-git apply --check /path/to/llama.cpp-b13005-sr950-hyper-v14.6.patch
-git apply /path/to/llama.cpp-b13005-sr950-hyper-v14.6.patch
+git apply --check /path/to/llama.cpp-b13005-sr950-hyper-v14.7.patch
+git apply /path/to/llama.cpp-b13005-sr950-hyper-v14.7.patch
 
 cmake -S . -B build-hyper \
   -DCMAKE_BUILD_TYPE=Release \
