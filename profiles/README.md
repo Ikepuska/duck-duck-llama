@@ -2,6 +2,16 @@
 
 Profiles connect a model, quantization, source tree, runtime libraries, and launch settings. They capture measured configurations on the four-socket Xeon host; performance and memory requirements must be rechecked on another machine.
 
+## SR950 Hyper v14.5 launchers (`b13005`)
+
+These parameterized shell launchers target the unified [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch) build and take all paths from environment variables (`LLAMA_SERVER`, `MODEL`, plus optional `ENGRAM`, `DRAFT`, `MMPROJ`, and `LORA_SPEC`). Default bind address is `127.0.0.1:8080`. Pass `--check` as the first argument to validate GGUF metadata with [`tools/check_gguf.py`](../tools/check_gguf.py) before starting the server.
+
+| Launcher | Model and stack | Guide |
+| --- | --- | --- |
+| [`launch-deepseek-v41-flash-1214.sh`](launch-deepseek-v41-flash-1214.sh) | DeepSeek-V4.1-Flash-1214 (or 1017): lossless MXFP4 experts + Q8_0→NF4-prepk trunk, optional `--ple` Engram (`Q5_K`/`Q6_K`/`IQ4_NL`), 4-beam Markov-tree DSpark (`tree_margin=1.0`), sparse DSA + two-seg `FA_GQA`, optional vision and zero-AllReduce META TP LoRA | [DeepSeek-V4.1-Flash-1214](../docs/models/deepseek-v41-flash-1214.md) |
+| [`launch-kimi-k31-pro.sh`](launch-kimi-k31-pro.sh) | Kimi K3.1 Pro (1T MoE): 4-socket NUMA TP (`dio`), zero-spill L1-prepacked `NF4`/`Q2_K`/`Q3_K`, 10× transposed `LIGHTNING_INDEXER`, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark, optional `ENABLE_MOE_POOL=1` (`12/16` KDA pooling) and zero-AllReduce META TP LoRA | [Kimi K3.1 Pro](../docs/models/kimi-k31-pro.md) |
+| [`launch-qwen4-35b-a3b.sh`](launch-qwen4-35b-a3b.sh) | Qwen4-35B-A3B: 4-socket NUMA TP, embedded MTP, optional vision projector, optional `CPU_SET` SMT co-residency pinning and zero-AllReduce META TP LoRA | [SR950 Hyper v14](../docs/case-studies/sr950-hyper-v14.md) |
+
 ## Parameterized commands
 
 The [September 8 profile set](20260908/README.md) replaces machine paths with explicit parameters. The renderer prints a shell-quoted command without executing it.
