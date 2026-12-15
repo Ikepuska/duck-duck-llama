@@ -29,6 +29,15 @@ Large features should start as an upstream discussion, not as a patch.
 
 ## Tier 1: small, generic, evidence complete; submit as they are
 
+### 0. Zero-AllReduce META Tensor-Parallel LoRA (`--split-mode tensor` + `--lora`, `b13005`)
+
+Standalone 3-file patch ([`patches/upstream-pr-meta-tp-zero-allreduce-lora.patch`](../patches/upstream-pr-meta-tp-zero-allreduce-lora.patch), `+121/-47` lines against upstream `b13005` `0a069810`, zero x86/AVX-512 dependencies; applies to both multi-GPU and multi-socket CPU `--split-mode tensor`):
+1. `src/llama-adapter.cpp` (+14 lines): allocates LoRA tensors in the META device's default buffer type when the base weight lives in a META extra/repack buffer so adapters stay tensor-parallel on the same device group.
+2. `src/llama-model.cpp` (+24 lines): splits `<base>.lora_a` and `<base>.lora_b` consistently with `<base>`'s META split axis (`AXIS_0` base → `lora_a` `AXIS_0`, `lora_b` `MIRRORED`; `AXIS_1` base → `lora_a` `MIRRORED`, `lora_b` `AXIS_1`).
+3. `ggml/src/ggml-backend-meta.cpp` (+83/-47 lines): extends `get_i_delayed_branch` to absorb pure `GGML_OP_SCALE` (`bias == 0`) and low-rank `MIRRORED` `GGML_OP_MUL_MAT` (`r <= 64`, using `B @ sum_j(p_j) == sum_j(B @ p_j)`), chains `PARTIAL + PARTIAL = PARTIAL` up to depth 3, updates `max_tmp_size` for the delayed node, and adds a `last_subgraph_needs_reduce` guard so graph-ending delayed `PARTIAL` reductions are never skipped.
+
+Verified compiling cleanly against vanilla `b13005` with [`tools/test_meta_tp_lora.cpp`](../tools/test_meta_tp_lora.cpp) (`single_branch` `max_diff = 1.79e-7`, `chained_2br` `max_diff = 2.38e-7` collapsing 4 parallel `PARTIAL` branches into 1 AllReduce) and live on 4-socket DeepSeek-V4.1 (`0%` prefill overhead, `42.28 tok/s` cold with LoRA) and Qwen4-35B.
+
 ### 1. Elementwise UNARY ops (and SCALE) are pinned to one thread
 
 `ggml_get_n_tasks` sets `n_tasks = 1` for ABS, SGN, NEG, STEP, TANH, ELU, RELU, SIGMOID, HARDSWISH, HARDSIGMOID, EXP, SOFTPLUS,

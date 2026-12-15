@@ -35,3 +35,5 @@ cf4b4078c48a2adb6d9b03008ef2809380866bfbefa9538c94f8f0f117ca100a  qwen4exp-poole
 4901bb34c910d2e5c4e0d71effb2a78fb3eb3b8e1b3e76fec0920f61ef0e1bcc  topk-select-tie-fallback.patch
 d27b0423d30814065c05d017c8dccfb61f4df3e645b226a89b111551581a0b2d  upstream-cpu-fattn-f32-accumulate.patch
 6a7038c08766839302a5a7c22832018a020b5629b837b4392cceab8d73eec713  llama.cpp-b13005-sr950-hyper-v14.7.patch
+3742a047d72a2092a7062a221d1eb25a825722e1897df3a32325bb4c0cc5bae4  llama.cpp-b13005-sr950-hyper-v14.8.patch
+e81ca803b5dae3d0a9507796b2f021d891f7913a38879cec0a95feb93d55975d  upstream-pr-meta-tp-zero-allreduce-lora.patch

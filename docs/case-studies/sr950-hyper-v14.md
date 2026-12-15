@@ -38,7 +38,7 @@ $$B \cdot \sum_{s=0}^{3} (A_s x_s) = \sum_{s=0}^{3} (B \cdot A_s x_s)$$
 
 the META backend absorbs low-rank (`r <= 64`) `MIRRORED` LoRA `B` projections directly into the `PARTIAL` stream before the existing base-layer AllReduce, fusing chained `PARTIAL + PARTIAL` additions without extra collectives. On Kimi K3.1 Pro with a 222-tensor (111-pair, 6.4 MiB F32) LoRA adapter loaded via `--lora-scaled`, the decode step remains at **394 exact AllReduces** with **< 1 ms** runtime overhead, and supports zero-overhead per-request hot-swap via `--lora-init-without-apply`.
 
-## 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (v14.3 – v14.7)
+## 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (v14.3 – v14.8)
 
 ### Diagnosing the multi-column compute collapse
 Decode-step profiling on Kimi K3.1 Pro (`66× Q2_K + 22× Q3_K + 4× MXFP4` gate/up; `32× Q2_K + 56× Q3_K + 4× MXFP4` down) exposed a **4.2× throughput collapse** at speculative batch sizes `NR = 6..12` (`118.8 GB/s` aggregate vs 360 GB/s DRAM). Disassembly showed three culprits:
@@ -71,6 +71,8 @@ Across v14.3 through v14.6, we rewrote the `x16` multi-column kernels for **ever
 | Dual `gate+up` `MXFP4` (`k=5120`, 15T NUMA-0, v14.6 → v14.7) | `2771G` `c64` / `3907G` `c256` (`NR=12`) | **`3368G`** `c64` / **`4255G`** `c256` | **+21.5% dec / +8.9% prefill** (`+15.2%` `NR10`) | `137,280/137,280` nz `0.000e+00` ([`test_hyper_v147_x16.cpp`](../../tools/test_hyper_v147_x16.cpp)) |
 | Dual `gate+up` `Q2_K`/`Q3_K` (`k=7168`, 15T NUMA-0, v14.7) | `2355G` / `2004G` (`NR=12`) | **`2749G`** / **`2401G`** | **+16.7% / +19.8%** (plus `nb <= 32` prefill fix) | `0.000e+00` |
 | Dense `Q8_0` `prepk` (1C isolated, DeepSeek `attn_q_b` / `down`, v14.7) | `323G` (`k=1280`) / `347G` (`k=576`, `NR11`) | **`395G`** / **`495G`** (`418G` `c256`) | **+22.2% / +42.9%** (`+48.4%` peak `NR5`) | `0.000e+00` (+ 12/12 E2E GGML graph ops `0.000e+00`) |
+| `NF4-prepk` `NR=16` unlock (15T NUMA-0, `k=5120 / 1280 c=64`, v14.8) | `4552G` / `5435G` (`NR=8`) | **`5722G`** / **`6256G`** (`6346G` `c256`) | **+25.7% / +15.1%** (~25.4 TFLOPS 4S) | `0.000e+00` (7/7 E2E graph ops, `85,440` nz) |
+| Adaptive MoE `tile=288` (`DSV4.1` `n_out=576, E=45`, 15T NUMA-0, v14.8) | `2820G` (`t=64`) / `3295G` (`t=256`, `NR10`) | **`3489G`** (`2×288` exact) | **+23.7% vs `t=64` / +5.9% vs `t=256`** | `0.000e+00` (live DeepSeek `+5.5–8.0%`, `188.5 tok/s` pp, `43.4` cold / `74.0` warm) |
 
 ### On-load Hadamard-256 `NF4` trunk / output / DSpark repacking (and why `NF3` was rejected)
 Dense trunk, output, and DSpark tensors (`Q8_0`, `Q6_K`, `BF16`) are read on every verify step regardless of MoE routing. Repacking them on load into Hadamard-256 `NF4` (`GGML_CPU_NF_TRUNK=nf4`, `GGML_CPU_NF_OUTPUT=nf4`, `GGML_CPU_NF_DSPARK=nf4`, 4.25 bpw) shrinks working-set DRAM traffic roughly 2× vs `Q8_0` and 3.75× vs `BF16`, while keeping routed MoE experts in their native lossless format (`GGML_CPU_NF_EXPS=0`).

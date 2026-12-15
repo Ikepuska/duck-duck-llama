@@ -10,7 +10,7 @@
   "counts": {
     "evidence": 3706,
     "notes": 121,
-    "patch": 279,
+    "patch": 281,
     "source": 2257
   },
   "artifacts": [
@@ -44451,6 +44451,13 @@
       "filtered": false
     },
     {
+      "path": "patches/llama.cpp-b13005-sr950-hyper-v14.8.patch",
+      "kind": "patch",
+      "snapshot": "legacy",
+      "sha256": "3742a047d72a2092a7062a221d1eb25a825722e1897df3a32325bb4c0cc5bae4",
+      "filtered": false
+    },
+    {
       "path": "patches/llama.cpp-b249-cpu-numa.patch",
       "kind": "patch",
       "snapshot": "legacy",
@@ -44553,6 +44560,13 @@
       "kind": "patch",
       "snapshot": "legacy",
       "sha256": "d27b0423d30814065c05d017c8dccfb61f4df3e645b226a89b111551581a0b2d",
+      "filtered": false
+    },
+    {
+      "path": "patches/upstream-pr-meta-tp-zero-allreduce-lora.patch",
+      "kind": "patch",
+      "snapshot": "legacy",
+      "sha256": "e81ca803b5dae3d0a9507796b2f021d891f7913a38879cec0a95feb93d55975d",
       "filtered": false
     }
   ]

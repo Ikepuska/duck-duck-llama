@@ -109,11 +109,11 @@ All figures below were measured on the reference 4-socket DDR4-2400 host (0 GPUs
 
 | Model | Resident scale | Engine stack | Measured performance | Guide |
 | --- | --- | --- | --- | --- |
-| **DeepSeek-V4.1-Flash-1214 / 1017** | 748.5B total (551.9B + 196.6B Engram; 16B active, ~400 GiB RAM) | Hyper v14.5–v14.7 (`b13005`), lossless `MXFP4` dual `gate+up` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` 4-beam DSpark | **40.8–45.0 tok/s** cold code/tools (**42.3** w/ LoRA, **57.5–68.5** warm; **32.7** @ 9.5K); **157–180 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek guide](docs/models/deepseek-v41-flash-1214.md) |
-| **Kimi-K3.1-Pro-General** | 1.758T pruned derivative of Moonshot's 2.8T (`536–896` experts/layer; full ~104–105B active, ~646 GiB RAM, `dio`) | Hyper v14.3–v14.7 (`b13005`), L1-prepk `Q2_K`/`Q3_K` (`nb<=32` + dual `gate+up`)/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
+| **DeepSeek-V4.1-Flash-1214 / 1017** | 748.5B total (551.9B + 196.6B Engram; 16B active, ~400 GiB RAM) | Hyper v14.5–v14.8 (`b13005`), lossless `MXFP4` dual `gate+up` (`2×288` adaptive tile), `16`-col `NF4-prepk`, `Q5_K` `--ple`, exact `tree_margin=1.0` 4-beam DSpark | **41.2–45.0 tok/s** cold code/tools (**43.4** Rust SPSC, **42.3** w/ LoRA, **59.2–74.0** warm; **32.7** @ 9.5K); **157–188.5 tok/s** cold prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek guide](docs/models/deepseek-v41-flash-1214.md) |
+| **Kimi-K3.1-Pro-General** | 1.758T pruned derivative of Moonshot's 2.8T (`536–896` experts/layer; full ~104–105B active, ~646 GiB RAM, `dio`) | Hyper v14.3–v14.8 (`b13005`), L1-prepk `Q2_K`/`Q3_K` (`nb<=32` + dual `2×256`)/`16`-col `NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
 | **MiMo-V2.6-Pro-RL** | 1.02T (42B active, 518 GiB) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision | **8.8–26.9 tok/s** (**16.3** code; **7.94** raw vs **1.56** matched single-node = **5.09×**); **6.4 tok/s** @ 64K; vision/audio/tools verified | [MiMo-V2.6-Pro](docs/models/mimo-v26-pro.md) |
 | **GLM-5.3-Flash** | MoE Q4 / Q8 + MTP2 | 4-socket NUMA TP + 17 decode-series patches (blocked indexer, coupled sampling) | **19.8–20.6 tok/s** @ 4K (**12.6** @ 128K); Q8 raw **239–241 GB/s** counter-measured DRAM | [GLM-5.3-Flash](docs/models/glm-flash.md) |
-| **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision (`UD-Q6_K_XL`) | Hyper v14.7 zero-spill `Q6_K`/`Q5_K`/`Q4_K` + dense `Q8K`/`Q8_0` `prepk` + dual `gate+up` + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident **231.95 tok/s** cold 4.2K prefill (**+5.2%** in v14.7, **+9.8%** vs v14.5) & **31.8–38.3 tok/s** decode | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |
+| **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision (`UD-Q6_K_XL`) | Hyper v14.8 zero-spill `Q6_K`/`Q5_K`/`Q4_K` + dense `Q8K`/`Q8_0` `prepk` + adaptive dual `gate+up` + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident **231.97 tok/s** cold 4.3K prefill (**+9.8%** vs v14.5) & **32.5–38.3 tok/s** decode | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |
 
 Full table (including [GLM-5.3 Full](docs/models/glm-full.md), [historical native DeepSeek](docs/models/deepseek-v41.md), Qwen-Image-2.1 on CPU, and component microbenchmarks): [**Recorded results**](docs/results.md).
 
@@ -121,7 +121,7 @@ Full table (including [GLM-5.3 Full](docs/models/glm-full.md), [historical nativ
 
 ## Quick start
 
-### 1. Build the unified Hyper v14.7 engine (`llama.cpp` `b13005`)
+### 1. Build the unified Hyper v14.8 engine (`llama.cpp` `b13005`)
 
 On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` prevents OpenMP threads from contending with per-socket NUMA worker teams):
 
@@ -129,8 +129,8 @@ On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` prevents OpenMP threads f
 git clone https://github.com/ggml-org/llama.cpp.git
 cd llama.cpp
 git checkout 0a069810e605f3d5486bfea489164dba46647614
-git apply --check /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.7.patch
-git apply /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.7.patch
+git apply --check /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.8.patch
+git apply /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.8.patch
 
 cmake -S . -B build-hyper \
   -DCMAKE_BUILD_TYPE=Release \
@@ -232,7 +232,7 @@ flowchart LR
 
 | Directory | Contents |
 | --- | --- |
-| [patches/](patches/README.md) | Pinned `llama.cpp` patches (including [`llama.cpp-b13005-sr950-hyper-v14.7.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.7.patch)), SHA-256 checksums, porting notes, and upstream attribution |
+| [patches/](patches/README.md) | Pinned `llama.cpp` patches (including [`llama.cpp-b13005-sr950-hyper-v14.8.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.8.patch) and standalone [`upstream-pr-meta-tp-zero-allreduce-lora.patch`](patches/upstream-pr-meta-tp-zero-allreduce-lora.patch)), SHA-256 checksums, porting notes, and upstream attribution |
 | [profiles/](profiles/README.md) | Parameterized shell & JSON launchers for 2-socket, 4-socket, and arbitrary-socket Linux hosts |
 | [docs/](docs/README.md) | Engineering case studies, [hardware sizing & deployment](docs/hardware-sizing-and-deployment.md), [env var reference](docs/environment-variables.md), [results](docs/results.md), [model guides](docs/models/README.md), and [economics](docs/case-for-cpu-multichannel.md) |
 | [tools/](tools/README.md) | Repository verification, GGUF/`--ple` validation, 288-case nonzero bit-exact C++ kernel tests, context-depth curves, DRAM counter scripts, and archive search |

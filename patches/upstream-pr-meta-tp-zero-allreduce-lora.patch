@@ -1,0 +1,247 @@
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index 815488f..7895c40 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -2026,6 +2026,7 @@ struct ggml_backend_meta_context {
+     size_t                      max_tmp_size  = 0;
+     size_t                      max_subgraphs = 0;
+     size_t                      n_subgraphs   = 0;
++    bool                        last_subgraph_needs_reduce = false;
+     uint64_t                    uid           = 0;
+ 
+     void *                               comm_ctx       = nullptr;
+@@ -2304,7 +2305,10 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                     }
+                 };
+ 
+-                // Chain of MULs with MIRRORED src[1], returns false at the end of the graph
++                // Chain of linear ops on a PARTIAL tensor (returns false at the end of the graph):
++                //   - MUL with MIRRORED src[1]: s * sum_j(p_j) == sum_j(s * p_j)
++                //   - pure SCALE (bias == 0):   s * sum_j(p_j) == sum_j(s * p_j)
++                //   - low-rank MIRRORED weight MUL_MAT (LoRA B, r <= 64): B @ sum_j(p_j) == sum_j(B @ p_j)
+                 auto absorb_muls = [&]() -> bool {
+                     while (true) {
+                         skip_unrelated();
+@@ -2318,6 +2322,21 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                             id++;
+                             idr = id;
+                             n_used = ggml_node_get_use_count(cgraph, id);
++                        } else if (next->op == GGML_OP_SCALE && next->src[0] == node && n_used == 1 &&
++                                ggml_get_op_params_f32(next, 1) == 0.0f) {
++                            node = next;
++                            id++;
++                            idr = id;
++                            n_used = ggml_node_get_use_count(cgraph, id);
++                        } else if (next->op == GGML_OP_MUL_MAT && next->src[1] == node && n_used == 1 &&
++                                next->type == GGML_TYPE_F32 &&
++                                next->src[0] != nullptr && next->src[0]->op == GGML_OP_NONE &&
++                                next->src[0]->ne[0] <= 64 &&
++                                ggml_backend_meta_get_split_state(next->src[0], false).axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
++                            node = next;
++                            id++;
++                            idr = id;
++                            n_used = ggml_node_get_use_count(cgraph, id);
+                         } else {
+                             return true;
+                         }
+@@ -2375,62 +2394,73 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                 return idr;
+             };
+ 
+-            // AllReduce(a) + AllReduce(b) == AllReduce(a + b) for independent partial branches.
+-            auto get_i_delayed = [&](const int i) -> int {
+-                const int i_delayed = get_i_delayed_branch(i);
+-                ggml_tensor * node = cgraph->nodes[i_delayed];
+-
+-                if (ggml_node_get_use_count(cgraph, i_delayed) != 1) {
+-                    return i_delayed;
+-                }
+-
+-                for (int id = i_delayed + 1; id < cgraph->n_nodes; id++) {
+-                    ggml_tensor * next = cgraph->nodes[id];
+-                    if (next->view_src == node) {
+-                        return i_delayed;
++            // AllReduce(a) + AllReduce(b) == AllReduce(a + b) for independent partial branches (chained up to depth 3
++            // so e.g. (base_mm + lora_delta) + (shexp_mm + lora_shexp) collapses into a single AllReduce).
++            auto get_i_delayed_impl = [&](auto & self, const int i, const int depth) -> int {
++                int i_cur = get_i_delayed_branch(i);
++                while (true) {
++                    ggml_tensor * node = cgraph->nodes[i_cur];
++                    if (ggml_node_get_use_count(cgraph, i_cur) != 1) {
++                        return i_cur;
+                     }
+-                    for (int s = 0; s < GGML_MAX_SRC; s++) {
+-                        if (next->src[s] == node) {
+-                            return i_delayed;
++
++                    bool fused_more = false;
++                    for (int id = i_cur + 1; id < cgraph->n_nodes; id++) {
++                        ggml_tensor * next = cgraph->nodes[id];
++                        if (next->view_src == node) {
++                            return i_cur;
++                        }
++                        for (int s = 0; s < GGML_MAX_SRC; s++) {
++                            if (next->src[s] == node) {
++                                return i_cur;
++                            }
+                         }
+-                    }
+ 
+-                    if (next->view_src != nullptr && next->view_src->op == GGML_OP_NONE && ggml_backend_buffer_is_host(next->view_src->buffer)) {
+-                        continue;
+-                    }
+-                    if (ggml_backend_meta_get_split_state(next, false).axis != GGML_BACKEND_SPLIT_AXIS_PARTIAL) {
+-                        continue;
+-                    }
++                        if (next->view_src != nullptr && next->view_src->op == GGML_OP_NONE && ggml_backend_buffer_is_host(next->view_src->buffer)) {
++                            continue;
++                        }
++                        if (ggml_backend_meta_get_split_state(next, false).axis != GGML_BACKEND_SPLIT_AXIS_PARTIAL) {
++                            continue;
++                        }
+ 
+-                    const int i_other = id;
+-                    const int i_other_delayed = get_i_delayed_branch(i_other);
+-                    ggml_tensor * other = cgraph->nodes[i_other_delayed];
+-                    if (ggml_node_get_use_count(cgraph, i_other_delayed) != 1 || i_other_delayed + 1 >= cgraph->n_nodes) {
+-                        return i_delayed;
+-                    }
++                        const int i_other = id;
++                        const int i_other_delayed = depth < 2 ? self(self, i_other, depth + 1) : get_i_delayed_branch(i_other);
++                        ggml_tensor * other = cgraph->nodes[i_other_delayed];
++                        if (ggml_node_get_use_count(cgraph, i_other_delayed) != 1 || i_other_delayed + 1 >= cgraph->n_nodes) {
++                            return i_cur;
++                        }
+ 
+-                    ggml_tensor * sum = cgraph->nodes[i_other_delayed + 1];
+-                    if (sum->op != GGML_OP_ADD ||
+-                            !ggml_are_same_shape(node, other) || node->type != other->type || sum->type != node->type ||
+-                            !((sum->src[0] == node && sum->src[1] == other) ||
+-                              (sum->src[0] == other && sum->src[1] == node)) ||
+-                            ggml_backend_meta_get_split_state(sum, false).axis != GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
+-                        return i_delayed;
+-                    }
++                        ggml_tensor * sum = cgraph->nodes[i_other_delayed + 1];
++                        if (sum->op != GGML_OP_ADD ||
++                                !ggml_are_same_shape(node, other) || node->type != other->type || sum->type != node->type ||
++                                !((sum->src[0] == node && sum->src[1] == other) ||
++                                  (sum->src[0] == other && sum->src[1] == node)) ||
++                                ggml_backend_meta_get_split_state(sum, false).axis != GGML_BACKEND_SPLIT_AXIS_MIRRORED) {
++                            return i_cur;
++                        }
+ 
+-                    for (size_t j = 0; j < n_backends; j++) {
+-                        auto & bcj = backend_ctx->backend_configs[j];
+-                        const bool compute       = bcj.nodes[i]->flags       & GGML_TENSOR_FLAG_COMPUTE;
+-                        const bool compute_other = bcj.nodes[i_other]->flags & GGML_TENSOR_FLAG_COMPUTE;
+-                        if (compute != compute_other) {
+-                            return i_delayed;
++                        for (size_t j = 0; j < n_backends; j++) {
++                            auto & bcj = backend_ctx->backend_configs[j];
++                            const bool compute       = bcj.nodes[i]->flags       & GGML_TENSOR_FLAG_COMPUTE;
++                            const bool compute_other = bcj.nodes[i_other]->flags & GGML_TENSOR_FLAG_COMPUTE;
++                            if (compute != compute_other) {
++                                return i_cur;
++                            }
+                         }
++                        i_cur = i_other_delayed + 1;
++                        fused_more = true;
++                        break;
++                    }
++                    if (!fused_more) {
++                        return i_cur;
+                     }
+-                    return i_other_delayed + 1;
+                 }
+-                return i_delayed;
++            };
++            auto get_i_delayed = [&](const int i) -> int {
++                return get_i_delayed_impl(get_i_delayed_impl, i, 0);
+             };
+ 
++            backend_ctx->last_subgraph_needs_reduce = false;
+             int i_start = 0;
+             for (int i = 0; i < cgraph->n_nodes; i++) {
+                 ggml_tensor * node = cgraph->nodes[i];
+@@ -2447,6 +2477,12 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+                 }
+ 
+                 const int i_delayed = get_i_delayed(i);
++                if (split_state.axis == GGML_BACKEND_SPLIT_AXIS_PARTIAL) {
++                    max_tmp_size = std::max(max_tmp_size, ggml_nbytes(cgraph->nodes[i_delayed]));
++                    if (i_delayed + 1 == cgraph->n_nodes) {
++                        backend_ctx->last_subgraph_needs_reduce = true;
++                    }
++                }
+ 
+                 // If we can delay the AllReduce we need to consider the interaction with zero-sized tensor slices.
+                 // A backend with such a slice would normally have valid data after participating in the AllReduce with a node that has
+@@ -2694,7 +2730,7 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+             }
+         }
+ 
+-        if (n_backends > 1 && i < backend_ctx->n_subgraphs - 1) {
++        if (n_backends > 1 && (i < backend_ctx->n_subgraphs - 1 || backend_ctx->last_subgraph_needs_reduce)) {
+             bool backend_allreduce_success = false;
+             if (backend_ctx->comm_ctx) {
+                 std::vector<ggml_tensor *> nodes;
+diff --git a/src/llama-adapter.cpp b/src/llama-adapter.cpp
+index 824601e..be1216a 100644
+--- a/src/llama-adapter.cpp
++++ b/src/llama-adapter.cpp
+@@ -342,6 +342,20 @@ static void llama_adapter_lora_init_impl(llama_model & model, FILE * file, llama
+ 
+         auto * buft = ggml_backend_buffer_get_type(model_tensor->buffer);
+ 
++        // If the base tensor lives in a META extra buffer (e.g. META(CPU_REPACK)),
++        // allocate LoRA tensors in the META device's default buffer type so they stay
++        // tensor-parallel on the same device group without repacking F32/F16 adapters.
++        if (auto * buft_dev = ggml_backend_buft_get_device(buft)) {
++            if (ggml_backend_dev_type(buft_dev) == GGML_BACKEND_DEVICE_TYPE_META) {
++                auto * default_meta_buft = ggml_backend_dev_buffer_type(buft_dev);
++                if (default_meta_buft && default_meta_buft != buft) {
++                    LLAMA_LOG_DEBUG("%s: lora for '%s' using default meta buft '%s' instead of '%s'\n",
++                        __func__, model_tensor->name, ggml_backend_buft_name(default_meta_buft), ggml_backend_buft_name(buft));
++                    buft = default_meta_buft;
++                }
++            }
++        }
++
+         // do not load loras to extra buffer types (i.e. bufts for repacking) -> use the CPU in that case
+         for (auto & ex : buft_extra) {
+             if (ex == buft) {
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 4de6e71..0d70316 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -461,6 +461,30 @@ struct ggml_backend_meta_split_state llama_meta_device_get_split_state(const str
+         return {GGML_BACKEND_SPLIT_AXIS_MIRRORED, {0}, {1}, 1};
+     }
+ 
++    // LoRA adapter tensors ("<base>.lora_a", "<base>.lora_b"): match the base weight's split axis
++    // so build_lora_mm / build_lora_mm_id satisfy META tensor-parallel invariants across all architectures.
++    //   - Base weight W [K, N(, E)] split on AXIS_0: lora_a [K, r(, E)] -> same AXIS_0, lora_b [r, N(, E)] -> MIRRORED
++    //   - Base weight W [K, N(, E)] split on AXIS_1: lora_a [K, r(, E)] -> MIRRORED,    lora_b [r, N(, E)] -> same AXIS_1
++    //   - Base weight MIRRORED or token_embd.weight: both -> MIRRORED
++    if (tensor_name.size() > 7) {
++        const bool is_lora_a = tensor_name.compare(tensor_name.size() - 7, 7, ".lora_a") == 0;
++        const bool is_lora_b = !is_lora_a && tensor_name.compare(tensor_name.size() - 7, 7, ".lora_b") == 0;
++        if (is_lora_a || is_lora_b) {
++            const std::string base_name = tensor_name.substr(0, tensor_name.size() - 7);
++            const ggml_tensor * w = ud->model->get_tensor(base_name.c_str());
++            if (w != nullptr && base_name != "token_embd.weight") {
++                const ggml_backend_meta_split_state ws = llama_meta_device_get_split_state(w, userdata);
++                if (is_lora_a && ws.axis == GGML_BACKEND_SPLIT_AXIS_0 && tensor->ne[0] == w->ne[0]) {
++                    return ws;
++                }
++                if (is_lora_b && ws.axis == GGML_BACKEND_SPLIT_AXIS_1 && tensor->ne[1] == w->ne[1]) {
++                    return ws;
++                }
++            }
++            return {GGML_BACKEND_SPLIT_AXIS_MIRRORED, {0}, {1}, 1};
++        }
++    }
++
+     static const std::regex pattern_q_weight        ("blk\\.\\d*\\.attn_q.weight");
+     static const std::regex pattern_kv_weight       ("blk\\.\\d*\\.attn_(k|v).weight");
+     static const std::regex pattern_v_exps_weight   ("blk\\.\\d*\\.attn_v_exps.weight"); // K2 Horizon MoVA
