@@ -4,7 +4,7 @@
 
 ## Model stack and memory layout
 
-Measured checkpoint stack (`DeepSeek-V4.1-Flash-1214`, ~412 GiB on disk, ~398 GiB resident including KV cache and co-resident small model headroom on 755 GiB RAM):
+Measured checkpoint stack (`DeepSeek-V4.1-Flash-1214`, GGUF-verified `748.49B` total parameters = `551.88B` trunk + MoE experts + `196.61B` Engram table, `16B` active; ~412 GiB on disk, ~398 GiB resident including KV cache and co-resident small model headroom on 755 GiB RAM):
 
 - **Main GGUF:** `UD-Q4_K_XL` (277.5 GiB) — keeps routed MoE experts in lossless native `MXFP4` (`GGML_CPU_NF_EXPS=0`) and trunk/attention in `Q8_0` (repacked to Hadamard-256 `NF4-prepk` at load via `GGML_CPU_NF_TRUNK=nf4`, `GGML_CPU_NF_OUTPUT=nf4`).
 - **Engram per-layer embeddings (`--ple`):** `Q5_K` (125.9 GiB). **Important:** do not use `MXFP8` `--ple` files with upstream `llama.cpp` `b13005` — ggml type 43 collides with `F8_E4M3` and fails or corrupts lookup; use `Q5_K`, `Q6_K`, or `IQ4_NL`. [`tools/check_gguf.py`](../../tools/check_gguf.py) checks for and refuses this mismatch before launch.

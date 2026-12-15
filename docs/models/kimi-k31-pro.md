@@ -1,6 +1,6 @@
 # Kimi K3.1 Pro on SR950 Hyper v14.5
 
-**Status (2026-12-14):** full 1-trillion-parameter MoE checkpoint (~646 GiB mixed `MXFP4`/`Q3_K`/`Q2_K` experts + `Q6_K`/`Q8_0` trunk) runs resident in 755 GiB DDR4 across four CPU sockets with 4-beam Markov-tree DSpark speculation using [`patches/llama.cpp-b13005-sr950-hyper-v14.5.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch).
+**Status (2026-12-14):** `Kimi-K3.1-Pro-General` (`1.758T` total parameters = `1.702T` routed experts across 536–896 experts/layer + `56.7B` trunk/shared; `~105B` active per token; ~646 GiB mixed `MXFP4`/`Q3_K`/`Q2_K` experts + `Q6_K`/`Q8_0` trunk) runs resident in 755 GiB DDR4 across four CPU sockets with 4-beam Markov-tree DSpark speculation using [`patches/llama.cpp-b13005-sr950-hyper-v14.5.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch).
 
 ## Architecture and bottlenecks on four CPU sockets
 

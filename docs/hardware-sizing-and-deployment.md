@@ -2,7 +2,7 @@
 
 Although all primary benchmark figures in Duck Duck Llama were measured on an older four-socket DDR4-2400 host (4× Intel Xeon Gold 6242, 64 physical cores, 755 GiB RAM, 360–435 GB/s aggregate bandwidth, zero GPUs), **the engine architecture is hardware-agnostic across Linux NUMA systems**.
 
-If a ~7-year-old ~$5,000 four-socket DDR4 server can serve **DeepSeek-V4.1-Flash-1214 (552B) at 36–40.4 tok/s** and **Kimi K3.1 Pro (1T) at 15–25.6 tok/s**, the same software unlocks frontier sparse-MoE serving across a wide spectrum of multi-socket servers, modern DDR5 platforms, and hybrid CPU+GPU deployments.
+If a ~7-year-old ~$5,000 four-socket DDR4 server can serve **DeepSeek-V4.1-Flash-1214 (`748B-A16B`) at 36–40.4 tok/s** and **Kimi K3.1 Pro (`1.76T`, `~105B` active) at 9.4 exact / 15–25.6 tok/s**, the same software unlocks frontier sparse-MoE serving across a wide spectrum of multi-socket servers, modern DDR5 platforms, and hybrid CPU+GPU deployments.
 
 ---
 
@@ -11,7 +11,7 @@ If a ~7-year-old ~$5,000 four-socket DDR4 server can serve **DeepSeek-V4.1-Flash
 | Hardware class | Typical specs | Memory bandwidth (aggregate) | Best-fit models & expected behavior |
 | --- | --- | --- | --- |
 | **2-socket DDR4 Xeon / EPYC** (homelab, SMB, edge server) | 2× Xeon Cascade Lake / Ice Lake or EPYC Milan; 256–512 GiB RAM (12–16 channels) | ~180–300 GB/s | **Qwen4-35B-A3B**, **Qwen3.8-Flash-Next**, **GLM-5.3-Flash**, and **DeepSeek-V4.1-Flash** (with 512 GiB RAM). Set `DEVICES=CPU-NUMA0,CPU-NUMA1` and `TENSOR_SPLIT=1,1`. Already [independently verified on a 2-socket Xeon Silver host](independent-verification.md). |
-| **4-socket DDR4 enterprise server** (e.g. Lenovo SR950, Dell R940, HPE DL560) | 4× Xeon Cascade Lake-SP; 512 GiB–1.5 TiB RAM (24 channels) | ~360–435 GB/s (measured reference class) | Full-checkpoint **DeepSeek-V4.1-Flash-1214** (36–40.4 tok/s decode, 122–179 tok/s prefill) co-resident with **Qwen4-35B-A3B**, or standalone **1T Kimi K3.1 Pro** (15–25.6 tok/s) / **1.02T MiMo-V2.6-Pro** (8.8–26.9 tok/s). |
+| **4-socket DDR4 enterprise server** (e.g. Lenovo SR950, Dell R940, HPE DL560) | 4× Xeon Cascade Lake-SP; 512 GiB–1.5 TiB RAM (24 channels) | ~360–435 GB/s (measured reference class) | Full-checkpoint **DeepSeek-V4.1-Flash-1214** (36–40.4 tok/s decode, 122–179 tok/s prefill) co-resident with **Qwen4-35B-A3B**, or standalone **1.76T Kimi K3.1 Pro** (9.4 exact / 15–25.6 tok/s) / **1.02T MiMo-V2.6-Pro** (8.8–26.9 tok/s). |
 | **Modern 2-socket DDR5 Xeon / EPYC** (Sapphire/Emerald/Granite Rapids; EPYC Genoa/Turin) | 2× 32–128 cores; 512 GiB–2 TiB DDR5 (16–24 channels); native **AVX-512 VNNI** | ~600–1,000+ GB/s | Same `CPU-NUMA` + zero-spill AVX-512 VNNI + sparse-attention stack with **1.5×–2.5× higher DRAM bandwidth** and **half the cross-socket hops** (2 sockets vs 4). Ideal for 500B–1T+ sparse MoEs at high interactive rates. |
 | **4-socket / 8-socket DDR5 enterprise server** | 4×–8× Xeon Sapphire/Emerald Rapids; 1–4+ TiB DDR5 (32–64 channels) | ~1,200–2,400+ GB/s | High-capacity multi-model co-residency, unquantized/higher-precision 1T+ checkpoints, and multi-slot concurrent serving. |
 | **Hybrid CPU-RAM + modest GPU** | Multi-channel Xeon/EPYC holding MoE experts in NUMA RAM + 1× 24–48 GB GPU | Bulk RAM for capacity + GPU HBM for dense/prefill | Eliminates CPU's weakest operating point (cold 100K-token prefill) while preserving the ~30× cost/GiB advantage of system RAM for sparse experts ([economics analysis](case-for-cpu-multichannel.md#7-the-honest-conclusion-hybrid-not-purity)). |
@@ -29,7 +29,7 @@ Size CPU inference hardware by **total resident footprint** (capacity wall) and 
 | **128 GiB** | **Qwen4-35B-A3B** (`UD-Q6_K_XL` + Vision + MTP) | Leaves generous headroom for 128K–256K KV cache and host RAM prompt cache. |
 | **256 GiB** | **GLM-5.3-Flash** (`Q4` + MTP2, ~120 GiB) or **Qwen3.8-Flash-Next** (`UD-Q6_K_XL`, ~169 GiB) | Fits cleanly across 2 or 4 NUMA nodes (`~45–90 GiB`/node). |
 | **512 GiB** | **DeepSeek-V4.1-Flash-1214** (`UD-Q4_K_XL` 277.5 GiB + `Q5_K` `--ple` Engram 125.9 GiB + DSpark 7.9 GiB + Vision 0.9 GiB ≈ **~412 GiB**) | Use `--load-mode dio` or `GGML_LOAD_EVICT_PAGECACHE=1` so Linux page cache does not double-count weights during load. |
-| **755 GiB+** | **DeepSeek-V4.1-Flash-1214 + Qwen4-35B-A3B co-resident** (~430 GiB combined, ~325 GiB free) **OR** standalone **1.02T MiMo-V2.6-Pro** (~518 GiB) **OR** standalone **1T Kimi K3.1 Pro** (~646 GiB) | With `mbind()` strict per-node binding, check free/reclaimable memory **per NUMA node**, not just host-wide total. |
+| **755 GiB+** | **DeepSeek-V4.1-Flash-1214 + Qwen4-35B-A3B co-resident** (~430 GiB combined, ~325 GiB free) **OR** standalone **1.02T MiMo-V2.6-Pro** (~518 GiB) **OR** standalone **1.76T Kimi K3.1 Pro** (~646 GiB) | With `mbind()` strict per-node binding, check free/reclaimable memory **per NUMA node**, not just host-wide total. |
 
 ---
 
@@ -62,7 +62,7 @@ DRAFT=/path/to/dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf \
 - **Zero-cloud local coding agents:** Multi-turn coding assistants repeatedly reuse 95–99% of their system prompt and repository context (`98.7%` KV reuse observed at 28.5K context on DeepSeek-V4.1-Flash-1214), turning cold prefill into a one-time cost while parallel tool calls run at **36.5 tok/s** and structured code generation runs at **25.6–40.4 tok/s**.
 - **Air-gapped & regulated enterprise serving:** Legal, healthcare, defense, finance, and industrial environments often already own high-RAM multi-socket Xeon/EPYC servers in on-prem racks where GPU allocation is unavailable, restricted, or cost-prohibitive.
 - **Multi-persona / multi-adapter serving via Zero-AllReduce META TP LoRA:** Preload multiple low-rank (`r <= 64`) domain LoRA adapters at scale `0.0` via `--lora-init-without-apply --lora-scaled "a.gguf:0.0,b.gguf:0.0"` and activate them per request with zero extra cross-socket AllReduces and `< 1 ms` runtime overhead.
-- **Co-resident fast + frontier serving:** A 755 GiB+ host can run a fast 35B multimodal/routing model (pinned to SMT siblings via `CPU_SET`) alongside a 552B reasoning/coding model simultaneously in RAM.
+- **Co-resident fast + frontier serving:** A 755 GiB+ host can run a fast 35B multimodal/routing model (pinned to SMT siblings via `CPU_SET`) alongside a 748B reasoning/coding model simultaneously in RAM.
 - **Academic & systems evaluation labs:** Run repeatable 500B–1T+ evaluations, kernel ablation studies, and speculative-drafter experiments without renting 8×H100 cloud nodes.
 
 ---

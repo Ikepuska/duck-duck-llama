@@ -6,8 +6,8 @@ This case study documents the December 2026 engineering series (Hyper v1 through
 
 Across this series:
 
-- **DeepSeek-V4.1-Flash (552B total, 16B active)** moved from the September 2026 native short-context prototype (1.800 tok/s) to **34.00 tok/s** mean decode across a 16-task cold reasoning/coding suite on `1017` (15/16 passed, 9,300 generated tokens, exact `tree_margin=1.0`, lossless `MXFP4` experts) and **36.04–40.37 tok/s** decode / **121.9–179.2 tok/s** prefill (up to 28.5K context) on `1214`.
-- **Kimi K3.1 Pro (1T total MoE, ~646 GiB in RAM)** moved from ~9.1 tok/s exact baseline to **15.30–15.93 tok/s** across an 11-task reasoning/coding suite (up to **25.63 tok/s** on code) at matched 10/11 accuracy under selective KDA expert pooling, while cutting `0 → 12K` cumulative prefill time by **1.73×** (`511.9 s → 295.8 s`) and flattening long-context slope by **8.0×** (`+9.10 s → +1.15 s` per `+2K` KV tokens).
+- **DeepSeek-V4.1-Flash (`748B-A16B`: 551.9B trunk + MoE experts + 196.6B Engram; 16B active)** moved from the September 2026 native short-context prototype (1.800 tok/s) to **34.00 tok/s** mean decode across a 16-task cold reasoning/coding suite on `1017` (15/16 passed, 9,300 generated tokens, exact `tree_margin=1.0`, lossless `MXFP4` experts) and **36.04–40.37 tok/s** decode / **121.9–179.2 tok/s** prefill (up to 28.5K context) on `1214`.
+- **Kimi-K3.1-Pro-General (`1.758T` total MoE, `~105B` active, ~646 GiB in RAM)** moved from ~9.1 tok/s exact baseline to **15.30–15.93 tok/s** across an 11-task reasoning/coding suite (up to **25.63 tok/s** on code) at matched 10/11 accuracy under selective KDA expert pooling, while cutting `0 → 12K` cumulative prefill time by **1.73×** (`511.9 s → 295.8 s`) and flattening long-context slope by **8.0×** (`+9.10 s → +1.15 s` per `+2K` KV tokens).
 
 Every optimization below is reproducible from the single pinned patch and the parameterized launchers in [`profiles/`](../../profiles/README.md).
 
@@ -15,7 +15,7 @@ Every optimization below is reproducible from the single pinned patch and the pa
 
 On a four-socket DDR4-2400 host with 755 GiB RAM and no GPUs:
 
-- **Capacity is not the bottleneck; DDR4 byte efficiency and UPI traffic are.** Even a 646 GiB 1T checkpoint fits entirely in local NUMA DRAM (`~162 GiB`/socket) with zero SSD paging. Tiering cold weights to NVMe/SSD would replace ~435 GB/s aggregate DRAM streaming with < 3 GB/s disk reads and is counterproductive once the checkpoint fits in RAM.
+- **Capacity is not the bottleneck; DDR4 byte efficiency and UPI traffic are.** Even a 646 GiB 1.76T checkpoint fits entirely in local NUMA DRAM (`~162 GiB`/socket) with zero SSD paging. Tiering cold weights to NVMe/SSD would replace ~435 GB/s aggregate DRAM streaming with < 3 GB/s disk reads and is counterproductive once the checkpoint fits in RAM.
 - **One free physical core per socket (`nth = 15` on 16-core sockets)** prevents OS preemption from stalling all four sockets at cross-socket collectives.
 - **Speculative verification shifts the bottleneck from memory bandwidth to AVX-512 compute and register pressure.** At `NR = 1` (single-token decode), DDR4 bandwidth dominates; at `NR = 6..12` (speculative verify trees and prefill tiles), naive per-column unpacking and ZMM register spills collapse throughput well below DRAM bandwidth.
 
@@ -106,6 +106,6 @@ On live Kimi K3.1 Pro long-context prefill (`0 → 12,288` tokens), these change
 
 - **Hardware specificity:** The AVX-512 VNNI kernels target Intel Cascade Lake-SP or newer (`-DGGML_AVX512_VNNI=ON`). Machines without AVX-512 VNNI will fall back to scalar/generic paths and will not reproduce these speeds.
 - **Bit-exactness scope:** All `x16` GEMM/GEMV rewrites (`Q2_K`, `Q3_K`, `MXFP4`, `Q8_0`, `NF4`) are verified bit-exact (`0.000e+00`) against their respective single-column GEMVs. Enabling `GGML_CPU_NF_TRUNK=nf4` / `NF_OUTPUT=nf4` / `NF_DSPARK=nf4` changes weights from `Q8_0`/`BF16` to Hadamard-256 `NF4` at load time; enabling `ENABLE_MOE_POOL=1` on Kimi trades exact per-token middle-layer KDA routing for shared batch expert pooling and is **off by default** in [`profiles/launch-kimi-k31-pro.sh`](../../profiles/launch-kimi-k31-pro.sh).
-- **Cross-model numbers are not directly comparable:** DeepSeek-V4.1-Flash (16B active, 400 GiB footprint) and Kimi K3.1 Pro (1T total, 646 GiB footprint) have different active byte footprints, draft acceptance profiles, and context depths. See the individual model guides for exact workloads and caveats:
+- **Cross-model numbers are not directly comparable:** DeepSeek-V4.1-Flash (16B active, 400 GiB footprint) and Kimi-K3.1-Pro-General (1.76T total / ~105B active, 646 GiB footprint) have different active byte footprints, draft acceptance profiles, and context depths. See the individual model guides for exact workloads and caveats:
   - [DeepSeek-V4.1-Flash-1214 guide](../models/deepseek-v41-flash-1214.md)
   - [Kimi K3.1 Pro guide](../models/kimi-k31-pro.md)

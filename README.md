@@ -1,25 +1,25 @@
 # Duck Duck Llama
 
-**Zero-GPU CPU inference for frontier 100B–1T+ sparse MoE LLMs on multi-socket Linux servers.**
+**Zero-GPU CPU inference for frontier 100B–1.76T sparse MoE LLMs on multi-socket Linux servers.**
 
 [![Verify repository](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml/badge.svg)](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **Proven on commodity server hardware with zero GPUs:**
-> On an older, ~$5,000 four-socket DDR4-2400 server (Lenovo ThinkSystem SR950, 4× Xeon Gold 6242, 755 GiB RAM), this `llama.cpp` / GGML engineering stack runs **DeepSeek-V4.1-Flash-1214 (552B) at up to 40.4 tok/s** (**36.0–36.5 tok/s** sustained coding & parallel tool calling, **162–179 tok/s** prefill, **121.9 tok/s** prefill at 28.5K context) — and **1-trillion-parameter Kimi K3.1 Pro (~646 GiB in RAM) at 15.3–25.6 tok/s**.
+> On an older, ~$5,000 four-socket DDR4-2400 server (Lenovo ThinkSystem SR950, 4× Xeon Gold 6242, 755 GiB RAM), this `llama.cpp` / GGML engineering stack runs **DeepSeek-V4.1-Flash-1214 (`748B-A16B`: 552B trunk + MoE experts + 197B Engram) at up to 40.4 tok/s** (**36.0–36.5 tok/s** sustained coding & parallel tool calling, **162–179 tok/s** prefill, **121.9 tok/s** prefill at 28.5K context) — and **1.76-trillion-parameter Kimi K3.1 Pro (`~105B` active, ~646 GiB in RAM) at 9.4 tok/s exact and 15.3–25.6 tok/s** with opt-in selective pooling.
 >
 > **And the architecture extends well beyond one machine:** the same multi-socket NUMA tensor parallelism, bit-exact AVX-512 VNNI kernels, sparse flash attention, and multi-beam tree speculation apply to **2-, 4-, and 8-socket Intel Xeon and AMD EPYC Linux servers**, **modern DDR5 systems (600–2,400+ GB/s)**, **private/air-gapped enterprise deployments**, **local coding agents**, and **hybrid CPU-RAM + GPU rigs**.
 
-[Quick start](#quick-start) · [Before vs. after](#what-software-engineering-unlocked) · [Core capabilities](#core-capabilities) · [Measured results](docs/results.md) · [Hardware sizing & deployment](docs/hardware-sizing-and-deployment.md) · [Env var reference](docs/environment-variables.md) · [FAQ](#frequently-asked-questions)
+[Quick start](#quick-start) · [Before vs. after](#what-software-engineering-unlocked) · [Core capabilities](#core-capabilities) · [Measured results](docs/results.md) · [Hardware sizing & deployment](docs/hardware-sizing-and-deployment.md) · [Env var reference](docs/environment-variables.md) · [Engineering write-up](https://infosystemic.com/articles/deepseek-v41-and-kimi-k31-cpu-inference/) · [FAQ](#frequently-asked-questions)
 
 ---
 
 ## Why this matters: breaking the VRAM wall for sparse MoE LLMs
 
-Frontier open-weight models — **DeepSeek-V4.1-Flash (552B)**, **Kimi K3.1 Pro (1T)**, **MiMo-V2.6-Pro (1.02T)**, **GLM-5.3**, and **Qwen4** — are sparse **Mixture-of-Experts (MoE)** architectures. They require **200–700+ GiB** of memory just to load, yet activate only a small fraction of their parameters per token.
+Frontier open-weight models — **DeepSeek-V4.1-Flash (748B-A16B)**, **Kimi K3.1 Pro (1.76T)**, **MiMo-V2.6-Pro (1.02T)**, **GLM-5.3**, and **Qwen4** — are sparse **Mixture-of-Experts (MoE)** architectures. They require **200–700+ GiB** of memory just to load, yet activate only a small fraction of their parameters per token.
 
 That creates a dramatic hardware asymmetry ([full economics & active-bytes breakdown](docs/case-for-cpu-multichannel.md)):
 
-| Platform | Approximate Street Cost | Usable Memory | Aggregate Bandwidth | Cost per GiB | Can hold 552B DeepSeek or 1T Kimi? |
+| Platform | Approximate Street Cost | Usable Memory | Aggregate Bandwidth | Cost per GiB | Can hold 748B DeepSeek or 1.76T Kimi? |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Consumer flagship GPU (32 GiB VRAM) | ~$7,000 | 32 GiB | ~1,800 GB/s | ~$219 / GiB | No (needs 16–24 cards / $112k+) |
 | Used 4-socket DDR4 server (24 channels) | ~$5,000 | **755 GiB** | **360–435 GB/s** | **~$7 / GiB** | **Yes — 36–40 tok/s DeepSeek, 15–25 tok/s Kimi** |
@@ -43,8 +43,8 @@ Every leap below happened in software on the **exact same 0-GPU four-socket DDR4
 
 | Model & challenge | Starting point | After Duck Duck Llama engineering | Real-world leap |
 | --- | --- | --- | --- |
-| **DeepSeek-V4.1-Flash (552B, 16B active)** | `1.80 tok/s` warm short prototype (Sept 2026); `17.55 tok/s` early Hyper v8 | **`34.00 tok/s`** cold 16-task mean (`15/16 = 93.8%` on `1017`, exact `tree_margin=1.0`); **`36.04–40.37 tok/s`** code/tool/agent decode & **`121.9–179.2 tok/s`** prefill up to `28.5K` (`1214`) | **~20× over initial CPU prototype**; surpasses 35–40 tok/s interactive bar with lossless `MXFP4` experts ([guide](docs/models/deepseek-v41-flash-1214.md)) |
-| **Kimi K3.1 Pro (1T MoE, ~646 GiB in RAM)** | `~9.1–9.4 tok/s` exact baseline; `511.9 s` (`24.0 tok/s`) `0→12K` prefill (`+9.10 s / +2K` KV) | **`15.30–15.93 tok/s`** 11-task mean (**`25.63 tok/s`** coding) at matched `10/11` accuracy under opt-in `12/16` KDA pooling; **`295.8 s` (`41.6 tok/s`)** `0→12K` prefill (`+1.15 s / +2K` KV) | **`1.73×` faster 12K prefill**, **`8.0×` flatter long-context slope**, **15–25 tok/s** on a 1T checkpoint in RAM ([guide](docs/models/kimi-k31-pro.md)) |
+| **DeepSeek-V4.1-Flash (`748B-A16B`: 552B + 197B Engram)** | `1.80 tok/s` warm short prototype (Sept 2026); `17.55 tok/s` early Hyper v8 | **`34.00 tok/s`** cold 16-task mean (`15/16 = 93.8%` on `1017`, exact `tree_margin=1.0`); **`36.04–40.37 tok/s`** code/tool/agent decode & **`121.9–179.2 tok/s`** prefill up to `28.5K` (`1214`) | **~20× over initial CPU prototype**; surpasses 35–40 tok/s interactive bar with lossless `MXFP4` experts ([guide](docs/models/deepseek-v41-flash-1214.md)) |
+| **Kimi-K3.1-Pro-General (`1.76T`, `~105B` active, ~646 GiB in RAM)** | `~9.1–9.4 tok/s` exact baseline; `511.9 s` (`24.0 tok/s`) `0→12K` prefill (`+9.10 s / +2K` KV) | **`15.30–15.93 tok/s`** 11-task mean (**`25.63 tok/s`** coding) at matched `10/11` accuracy under opt-in `12/16` KDA pooling; **`295.8 s` (`41.6 tok/s`)** `0→12K` prefill (`+1.15 s / +2K` KV) | **`1.73×` faster 12K prefill**, **`8.0×` flatter long-context slope**, **9.4 exact / 15–25 tok/s** on a 1.76T checkpoint in RAM ([guide](docs/models/kimi-k31-pro.md)) |
 | **MiMo-V2.6-Pro-RL (1.02T MoE, 518 GiB)** | `1.03 tok/s` single-node; `1.98 tok/s` at `64K` context | **`7.94 tok/s`** raw 4-way NUMA TP; **`8.8–26.9 tok/s`** with DFlash block drafter (**`16.3`** code); **`6.36 tok/s`** at `64K` context | **`7.7×`** from NUMA TP alone; **`3.2×`** at `64K` context ([guide](docs/models/mimo-v26-pro.md)) |
 | **Multi-socket scaling (1 → 4 sockets)** | `6.37 tok/s` (1 socket) | `16.63 tok/s` (2 sockets) → **`25.94 tok/s`** (4 sockets) | **`4.07×` multi-socket scaling**; independently reproduced on a **2-socket Xeon Silver** host ([report](docs/independent-verification.md)) |
 
@@ -109,8 +109,8 @@ All figures below were measured on the reference 4-socket DDR4-2400 host (0 GPUs
 
 | Model | Resident scale | Engine stack | Measured performance | Guide |
 | --- | --- | --- | --- | --- |
-| **DeepSeek-V4.1-Flash-1214 / 1017** | 552B (16B active, ~400 GiB RAM) | Hyper v14.4–v14.5 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` DSpark | **36.0–40.4 tok/s** decode (**32.7** @ 9.5K); **162–179 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek v14.5](docs/models/deepseek-v41-flash-1214.md) |
-| **Kimi K3.1 Pro** | 1T MoE (~646 GiB RAM, `dio`) | Hyper v14.3–v14.5 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
+| **DeepSeek-V4.1-Flash-1214 / 1017** | 748.5B total (551.9B + 196.6B Engram; 16B active, ~400 GiB RAM) | Hyper v14.4–v14.5 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` DSpark | **36.0–40.4 tok/s** decode (**32.7** @ 9.5K); **162–179 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek v14.5](docs/models/deepseek-v41-flash-1214.md) |
+| **Kimi-K3.1-Pro-General** | 1.758T total (~105B active, ~646 GiB RAM, `dio`) | Hyper v14.3–v14.5 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
 | **MiMo-V2.6-Pro-RL** | 1.02T (42B active, 518 GiB) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision | **8.8–26.9 tok/s** (**16.3** code; **7.94** raw vs **1.03** single-node); **6.4 tok/s** @ 64K; vision/audio/tools verified | [MiMo-V2.6-Pro](docs/models/mimo-v26-pro.md) |
 | **GLM-5.3-Flash** | MoE Q4 / Q8 + MTP2 | 4-socket NUMA TP + 17 decode-series patches (blocked indexer, coupled sampling) | **19.8–20.6 tok/s** @ 4K (**12.6** @ 128K); Q8 raw **239–241 GB/s** counter-measured DRAM | [GLM-5.3-Flash](docs/models/glm-flash.md) |
 | **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision | NUMA TP + corrected gather + v14.5 zero-row fix + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident w/ DeepSeek-V4.1 | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |

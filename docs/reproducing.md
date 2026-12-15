@@ -19,7 +19,7 @@ The same scope runs in [GitHub Actions](../.github/workflows/verify.yml). The CP
 
 ### Current flagship line: SR950 Hyper v14.5 (`llama.cpp` `b13005`, single patch)
 
-For DeepSeek-V4.1-Flash (`1017` / `1214`), Kimi K3.1 Pro (1T), and Qwen4-35B-A3B on any 2-, 4-, or 8-socket Linux AVX-512 VNNI host, reconstruct the engine directly from upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`) with a single patch:
+For DeepSeek-V4.1-Flash (`748B-A16B`, `1017` / `1214`), Kimi K3.1 Pro (`1.76T`), and Qwen4-35B-A3B on any 2-, 4-, or 8-socket Linux AVX-512 VNNI host, reconstruct the engine directly from upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`) with a single patch:
 
 ```bash
 PROJECT_ROOT="$PWD"

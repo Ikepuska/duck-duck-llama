@@ -1,6 +1,6 @@
 # Open engineering work
 
-The project's goal is to push practical, verifiable CPU and hybrid CPU+GPU inference for frontier sparse MoE models on multi-socket servers. Major milestones achieved through December 2026 (including full-checkpoint DeepSeek-V4.1-Flash at 34–40 tok/s and 28.5K context, 1T Kimi K3.1 Pro at 15–25.6 tok/s, 10× roofline `LIGHTNING_INDEXER`, 4.7× sparse DSA `FA_GQA`, and Zero-AllReduce META TP LoRA) are documented in [Recorded results](results.md) and the [SR950 Hyper v14 case study](case-studies/sr950-hyper-v14.md).
+The project's goal is to push practical, verifiable CPU and hybrid CPU+GPU inference for frontier sparse MoE models on multi-socket servers. Major milestones achieved through December 2026 (including full-checkpoint DeepSeek-V4.1-Flash at 34–40 tok/s and 28.5K context, 1.76T Kimi K3.1 Pro at 9.4–25.6 tok/s, 10× roofline `LIGHTNING_INDEXER`, 4.7× sparse DSA `FA_GQA`, and Zero-AllReduce META TP LoRA) are documented in [Recorded results](results.md) and the [SR950 Hyper v14 case study](case-studies/sr950-hyper-v14.md).
 
 The following work remains open:
 
