@@ -1,6 +1,8 @@
-# DeepSeek-V4.1-Flash
+# DeepSeek-V4.1-Flash (historical, September 2026)
 
-**Status:** native FP8/FP4 CPU execution is demonstrated on short warm requests. Extended context and the separate llama.cpp port remain unpromoted.
+> **Superseded (2026-12-14):** full-checkpoint CPU inference for DeepSeek-V4.1-Flash (`1017` and `1214`) at 34–40 tok/s decode and 122–179 tok/s prefill on the `b13005` SR950 Hyper v14.5 engine is documented in [DeepSeek-V4.1-Flash (`1017` and `1214`) on SR950 Hyper v14.5](deepseek-v41-flash-1214.md). The notes below preserve the original September 2026 native runtime prototype and component evidence.
+
+**Status (2026-09-12):** native FP8/FP4 CPU execution is demonstrated on short warm requests. Extended context and the separate llama.cpp port remain unpromoted.
 
 ## Native CPU runtime
 

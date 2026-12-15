@@ -11,6 +11,7 @@ This guide is the curated entry point to Duck Duck Llama. Each case study connec
 | [Speculative decoding and request state](case-studies/speculative-decoding.md) | When does MTP increase useful output? How are acceptance, rollback, cache state, and benchmark fairness checked? |
 | [Native DeepSeek on CPU](case-studies/native-deepseek.md) | What does native FP8/FP4 execution require beyond loading weights? How are lookup, sparse attention, cache limits, and model integration validated? |
 | [Making a block drafter work](case-studies/block-drafter.md) | Why did the model's own drafter start out slower than no speculation? What six defects sat between it and the target, how was each found cheaply, why is `p_min` the right control, and what does a cycle model rule out? |
+| [SR950 Hyper v14: scaling sparse frontier MoE models](case-studies/sr950-hyper-v14.md) | How did DeepSeek-V4.1-Flash reach 34–40 tok/s and 1T Kimi K3.1 Pro reach 15–25 tok/s on four CPU sockets? How do zero-spill L1-prepacked VNNI kernels, 10× transposed indexers, sparse DSA compaction, 16× smaller MoE AllReduces, zero-AllReduce META TP LoRA, and 4-beam Markov trees interact? |
 
 ## Read by task
 
