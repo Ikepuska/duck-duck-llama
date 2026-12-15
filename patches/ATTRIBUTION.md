@@ -65,3 +65,18 @@ Developed for this repository, with AI coding agents under the repository owner'
 six DFlash fixes, the MiMo-V2 tensor-parallel split, grouped-query split-KV flash attention and its vectorised row max, the x16
 multi-column and paired-group GEMM kernels, the exact MoE weighted-sum fusion, the XML tool-call parser fix, the `mimovl` image-token
 limit fix, and the memory guards. They modify llama.cpp source files (MIT).
+
+## SR950 Hyper v14.5 engine series, 2026-12
+
+`llama.cpp-b13005-sr950-hyper-v14.5.patch` targets upstream `ggml-org/llama.cpp` at tag `b13005`
+(`0a069810e605f3d5486bfea489164dba46647614`). Upstream model support for DeepSeek-V4.1, Kimi K3.1,
+Ergo, Qwen4, DFlash, and DSpark in `b13005` is upstream llama.cpp work and is not claimed as locally authored.
+The patch modifies llama.cpp and GGML source files (MIT) and was developed for this repository with AI coding
+agents under the repository owner's direction. Locally authored additions include: four-socket NUMA tensor
+parallelism extensions and 64-aligned FFN splits; zero-AllReduce META TP linear delay for low-rank LoRA
+adapters and `ffn_moe_out` PARTIAL reduction delay; L1-prepacked zero-spill AVX-512 VNNI kernels for
+`NF4`/`NF3`/`NF2_H256`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, and `MXFP4` (`NR=1..12`);
+zero-copy two-segment shared-raw and sparse DSA grouped-query flash attention; L1-resident transposed
+AVX-512 `LIGHTNING_INDEXER`; fused hyper-connection mixing, Kimi residual attention, and MoE weighted-sum
+operators; multi-beam Markov-tree DSpark speculative decoding with zero-copy tree-KDA, tree-Engram, and
+in-place `seq_rm_tree`; and confidence-weighted MoE speculative batch expert pooling.

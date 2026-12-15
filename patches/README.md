@@ -12,6 +12,7 @@ it can be audited, reproduced, and rebased deliberately.
 
 | Patch | Pinned llama.cpp base | Scope |
 | --- | --- | --- |
+| [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](llama.cpp-b13005-sr950-hyper-v14.5.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.5 unified engine patch (57 files): 4-socket NUMA TP + 64-aligned FFN balance, zero-AllReduce META TP LoRA & 16× smaller `ffn_moe_out` PARTIAL AllReduce, zero-spill L1-prepacked AVX-512 VNNI kernels (`NF4`/`Q2_K`/`Q3_K`/`MXFP4`/`Q8_0` `NR=1..12`), 10× transposed AVX-512 `LIGHTNING_INDEXER`, 4.7× sparse DSA `FA_GQA` compaction + zero-copy two-seg `FA_GQA`, fused Kimi/DSV4/MoE ops, 4-beam Markov-tree DSpark (`seq_rm_tree`, `fc.weight` `BF16→NF4-prepk`), and confidence-weighted MoE-Spec batch pooling. [Case study](../docs/case-studies/sr950-hyper-v14.md) |
 | [`llama.cpp-b249-cpu-numa.patch`](llama.cpp-b249-cpu-numa.patch) | `3173a56471c1753650cd806694145ffd6dcace67` (build 249) | Linux per-socket CPU devices, asynchronous execution, Meta fixes, direct F32 collective |
 | [`llama.cpp-b249-qwen4exp-mtp.patch`](llama.cpp-b249-qwen4exp-mtp.patch) | `3173a56471c1753650cd806694145ffd6dcace67` (build 249) | Qwen3.8/Qwen4 experimental conversion, architecture, and detached MTP-sidecar support |
 | [`llama.cpp-a302733-glm-sr950.patch`](llama.cpp-a302733-glm-sr950.patch) | `a30273376ef669023334fc20ad02ae4ed8196a65` | Integrated CPU-NUMA, GLM tensor-parallel/speculative support, compact-quant and x86 kernel work, tests |
@@ -52,6 +53,43 @@ including how to tell "not compiled in" from "not in the tree", and the
 is documented separately in [`PORTING.md`](PORTING.md). The build-249 CPU-NUMA
 patch has been verified to apply cleanly onto the `glm5next` support line
 (base `2e0e57f1`), which is a different lineage from its own base.
+
+## SR950 Hyper v14.5 (`llama.cpp-b13005-sr950-hyper-v14.5.patch`)
+
+`llama.cpp-b13005-sr950-hyper-v14.5.patch` is a single self-contained delta against upstream
+`ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`). It requires no earlier
+patch layers and applies cleanly with `git apply --check`.
+
+Apply and build on an AVX-512 VNNI Linux host (Cascade Lake-SP or newer):
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp.git
+cd llama.cpp
+git checkout 0a069810e605f3d5486bfea489164dba46647614
+git apply --check /path/to/llama.cpp-b13005-sr950-hyper-v14.5.patch
+git apply /path/to/llama.cpp-b13005-sr950-hyper-v14.5.patch
+
+cmake -S . -B build-hyper \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_OPENMP=OFF \
+  -DGGML_AVX512_VNNI=ON \
+  -DGGML_NATIVE=ON \
+  -DLLAMA_BUILD_SERVER=ON
+cmake --build build-hyper -j --target llama-server
+```
+
+Note `-DGGML_OPENMP=OFF`: the per-socket `CPU-NUMA` backend manages its own pinned worker pools and
+shared executors, so OpenMP should stay off to avoid thread oversubscription. Use the parameterized
+launchers in [`profiles/`](../profiles/README.md):
+
+- [`profiles/launch-deepseek-v41-flash-1214.sh`](../profiles/launch-deepseek-v41-flash-1214.sh)
+- [`profiles/launch-kimi-k31-pro.sh`](../profiles/launch-kimi-k31-pro.sh)
+- [`profiles/launch-qwen4-35b-a3b.sh`](../profiles/launch-qwen4-35b-a3b.sh)
+
+Unit verification for the v14.5 `MXFP4_x16` and `Q8_0_x16` (`NR=1..12`) L1-prepacked kernels is
+published in [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp). See the
+[SR950 Hyper v14 case study](../docs/case-studies/sr950-hyper-v14.md) for architecture details,
+environment knobs, measured throughput, and validation boundaries.
 
 ## Build-249 CPU-NUMA backend
 
