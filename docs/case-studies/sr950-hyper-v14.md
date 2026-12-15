@@ -1,13 +1,13 @@
-# SR950 Hyper v14: scaling sparse frontier MoE models to 15–40 tok/s on four CPU sockets
+# SR950 Hyper v14: scaling sparse frontier MoE models to 15–45+ tok/s on four CPU sockets
 
-**Patch:** [`patches/llama.cpp-b13005-sr950-hyper-v14.5.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch) against upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`, 57 files changed).
+**Patch:** [`patches/llama.cpp-b13005-sr950-hyper-v14.6.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.6.patch) against upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`, 57 files changed).
 
-This case study documents the December 2026 engineering series (Hyper v1 through v14.5) targeting large sparse mixture-of-experts models with sparse attention and multi-token/Markov drafters on the four-socket Cascade Lake-SP host (4× Xeon Gold 6242, 64 physical cores, 755 GiB DDR4-2400, 360 GB/s STREAM Triad, ~435 GB/s aggregate read-only streaming, zero GPUs).
+This case study documents the December 2026 engineering series (Hyper v1 through v14.6) targeting large sparse mixture-of-experts models with sparse attention and multi-token/Markov drafters on the four-socket Cascade Lake-SP host (4× Xeon Gold 6242, 64 physical cores, 755 GiB DDR4-2400, 360 GB/s STREAM Triad, ~435 GB/s aggregate read-only streaming, zero GPUs).
 
 Across this series:
 
-- **DeepSeek-V4.1-Flash (`748B-A16B`: 551.9B trunk + MoE experts + 196.6B Engram; 16B active)** moved from the September 2026 native short-context prototype (1.800 tok/s) to **34.00 tok/s** mean decode across a 16-task cold reasoning/coding suite on `1017` (15/16 passed, 9,300 generated tokens, exact `tree_margin=1.0`, lossless `MXFP4` experts) and **36.04–40.37 tok/s** decode / **121.9–179.2 tok/s** prefill (up to 28.5K context) on `1214`.
-- **Kimi-K3.1-Pro-General (`1.758T` total MoE, `~105B` active, ~646 GiB in RAM)** moved from ~9.1 tok/s exact baseline to **15.30–15.93 tok/s** across an 11-task reasoning/coding suite (up to **25.63 tok/s** on code) at matched 10/11 accuracy under selective KDA expert pooling, while cutting `0 → 12K` cumulative prefill time by **1.73×** (`511.9 s → 295.8 s`) and flattening long-context slope by **8.0×** (`+9.10 s → +1.15 s` per `+2K` KV tokens).
+- **DeepSeek-V4.1-Flash (`748B-A16B`: 551.9B trunk + MoE experts + 196.6B Engram; 16B active)** moved from the September 2026 native short-context prototype (1.800 tok/s) to **34.00 tok/s** mean decode across a 16-task cold reasoning/coding suite on `1017` (15/16 passed, 9,300 generated tokens, exact `tree_margin=1.0`, lossless `MXFP4` experts) and **44.73–44.99 tok/s** cold code/parallel-tool decode (**42.28** w/ zero-AllReduce LoRA, **59.21** warm) / **121.9–179.2 tok/s** prefill (up to 28.5K context) on `1214`.
+- **Kimi-K3.1-Pro-General (`1.758T` non-uniformly expert-pruned derivative of Moonshot's `2.8T` checkpoint, `536–896` experts/layer; retaining the full `~104–105B` active parameters/token, ~646 GiB in RAM)** moved from ~9.1 tok/s exact baseline to **15.30–15.93 tok/s** across an 11-task reasoning/coding suite (up to **25.63 tok/s** on code) at matched 10/11 accuracy under selective KDA expert pooling, while cutting `0 → 12K` cumulative prefill time by **1.73×** (`511.9 s → 295.8 s`) and flattening long-context slope by **8.0×** (`+9.10 s → +1.15 s` per `+2K` KV tokens).
 
 Every optimization below is reproducible from the single pinned patch and the parameterized launchers in [`profiles/`](../../profiles/README.md).
 
@@ -38,23 +38,23 @@ $$B \cdot \sum_{s=0}^{3} (A_s x_s) = \sum_{s=0}^{3} (B \cdot A_s x_s)$$
 
 the META backend absorbs low-rank (`r <= 64`) `MIRRORED` LoRA `B` projections directly into the `PARTIAL` stream before the existing base-layer AllReduce, fusing chained `PARTIAL + PARTIAL` additions without extra collectives. On Kimi K3.1 Pro with a 222-tensor (111-pair, 6.4 MiB F32) LoRA adapter loaded via `--lora-scaled`, the decode step remains at **394 exact AllReduces** with **< 1 ms** runtime overhead, and supports zero-overhead per-request hot-swap via `--lora-init-without-apply`.
 
-## 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (v14.3 – v14.5)
+## 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (v14.3 – v14.6)
 
 ### Diagnosing the multi-column compute collapse
 Decode-step profiling on Kimi K3.1 Pro (`66× Q2_K + 22× Q3_K + 4× MXFP4` gate/up; `32× Q2_K + 56× Q3_K + 4× MXFP4` down) exposed a **4.2× throughput collapse** at speculative batch sizes `NR = 6..12` (`118.8 GB/s` aggregate vs 360 GB/s DRAM). Disassembly showed three culprits:
 1. Per-block scalar/Port-0-only `vpmulld` scale multiplies (~320/block);
-2. ZMM accumulator spills to the stack once `NR >= 6` exceeded Cascade Lake's 32 ZMM registers;
+2. ZMM accumulator spills to the stack once `NR >= 6` exceeded Cascade Lake's 32 ZMM registers (including 167 stack spills at `NR=12` in `Q6_K`, 58 in `Q5_K`, and 31 in `Q4_K`);
 3. Scattered `NR`-way `y[j][b].qs` pointer chasing on every K-block.
 
 ### L1-prepacked zero-spill kernels (`NR = 1..12`)
-Across v14.3, v14.4, and v14.5, we rewrote the `x16` multi-column kernels for `Q2_K`, `Q3_K`, `NF4`/`NF3`, `MXFP4`, and `Q8_0` (`ggml/src/ggml-cpu/arch/x86/repack.cpp` and `ggml/src/ggml-cpu/repack.cpp`):
+Across v14.3 through v14.6, we rewrote the `x16` multi-column kernels for **every** quantization format — `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `NF4`/`NF3`, `MXFP4`, and `Q8_0` (`ggml/src/ggml-cpu/arch/x86/repack.cpp` and `ggml/src/ggml-cpu/repack.cpp`):
 
-- **Once-per-matmul L1 activation prepacking (`GGML_CPU_NF_PREPK=1`, `GGML_CPU_Q8K_PREPK=1`, and stack auto-prepack for `MXFP4_x16`/`Q8_0_x16`):** packs the `NR` activation vectors into a contiguous L1-resident `[b][group][NR]` layout so the inner loop loads weights and broadcasts activations sequentially with zero pointer chasing.
-- **Zero-spill register scheduling (`zmm_stack_ops = 0` verified via `objdump`):** uses 2-group (32-row) unrolling where registers fit (`NR = 1..5` / `1..10`) and switches to branch-free 1-group `lo`-then-`hi` `{1to16}` VNNI (`vpdpbusd`) up to `NR = 12`, eliminating all `vpmulld` instructions and inner-loop stack spills.
-- **4 KiB page-crossing `_MM_HINT_T1` prefetch** on `MXFP4`, `NF4`, `Q2_K`, and `Q3_K` expert streams, keeping the hardware prefetcher fed across 4 KiB page boundaries.
-- **2× wider `MXFP4_x16` / `Q8_0_x16` prefill tiles (v14.5):** raising `gemm_wmax2` from `6`/`5` to **`12`** cuts prefill DRAM weight loads by **2.0×–2.4×**.
+- **Once-per-matmul L1 activation prepacking (`GGML_CPU_NF_PREPK=1`, `GGML_CPU_NF_PREPK_3D=1` for 3D batched attention, `GGML_CPU_Q8K_PREPK=1`, `GGML_CPU_Q8K_PREPK_DENSE=1`, and tuned stack auto-prepack for `MXFP4_x16`/`Q8_0_x16`):** packs the `NR` activation vectors into a contiguous L1-resident `[b][group][NR]` layout so the inner loop loads weights and broadcasts activations sequentially with zero pointer chasing.
+- **Zero inner-loop ZMM stack spills (verified via `objdump`):** uses 2-group/pair-subblock/4-subblock register schedules for low `NR`, switches to compact anti-CSE 1-subblock/1-group `{1to16}` VNNI (`vpdpbusd`) up to `NR = 12`, eliminates `vpmulld` completely on `Q4_K` (exact 16-elem half-split `vpmaddwd`, `|C| <= 30,720 < 32,767`), `Q2_K`, `Q3_K`, and `NF4`, and replaces min/bias `vpmulld`s with `vpmaddwd` on `Q4_K`/`Q5_K`/`Q6_K`.
+- **4 KiB page-crossing `_MM_HINT_T1` prefetch** on `MXFP4`, `NF4`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, and `Q6_K` streams, keeping the hardware prefetcher fed across 4 KiB page boundaries.
+- **2× wider prefill tiles & `MOE_TILE_BATCH` clamp fix (v14.5–v14.6):** raising `gemm_wmax2` to **`12`** cuts prefill DRAM weight loads by **2.0×–2.4×**; fixing `forward_mul_mat_id_act` to clamp `GGML_CPU_X16_MOE_TILE_BATCH=512` to `tile_stack_max (256)` instead of silently falling back to `64` delivered **+50.2%** on 15-core `MXFP4` `k=5120` gate+up prefill (`2,601 → 3,907 GOPS`); tuning `MXFP4`/`Q8_0` stack-pack threshold to `nc >= (NR <= 5 ? 64 : 128)` boosted `chunk=64` decode/verify tiles **+6.0% to +18.8%** (`2,549 → 2,832 GOPS` at `NR=10`, peak `3,095 GOPS`).
 
-#### Measured kernel gains (all bit-exact `max_diff = 0.000e+00` vs single-column GEMV)
+#### Measured kernel gains (all nonzero & bit-exact `max_diff = 0.000e+00` vs single-column GEMV)
 
 | Kernel & measurement scope | Before | After | Gain | Verification |
 | --- | ---: | ---: | ---: | --- |
@@ -63,16 +63,21 @@ Across v14.3, v14.4, and v14.5, we rewrote the `x16` multi-column kernels for `Q
 | `Q2_K_x16` L1-prepk (15T NUMA-0, `NR=4 / 10 / 12`, v14.3 → v14.4) | v14.3 baseline | L1-prepk `1-grp {1to16}` | **+31.0% / +14.0% / +19.1%** | `0.000e+00` |
 | `Q3_K_x16` L1-prepk (15T NUMA-0, `NR=8 / 10 / 12`, v14.3 → v14.4) | v14.3 baseline | L1-prepk `1-grp {1to16}` | **+4.4% / +13.0% / +45.4%** | `0.000e+00` |
 | `NF4` trunk L1-prepk (15T NUMA-0, `NR=8 / 10 / 12`, v14.3 → v14.4) | `62.7 GB/s` (`NR=8`) | `71.8 GB/s` (`NR=8`) | **+14.5% / +22.8% / +29.6%** | `0.000e+00` |
-| `MXFP4_x16` L1-prepk `NR=12` (1C 3-run median 24-tok prefill, v14.5) | `gemm_wmax2=6` | `gemm_wmax2=12` + pack | **+21.1% DSV4.1 gate/up, +44.0% DSV4.1 down, +10.7% Ergo up** | 144/144 `0.000e+00` ([`test_hyper_v145_x16.cpp`](../../tools/test_hyper_v145_x16.cpp)) |
+| `MXFP4_x16` `NR=12` (1C 24-tok prefill, v14.5) | `gemm_wmax2=6` | `gemm_wmax2=12` + pack | **+21.1% gate/up, +44.0% down, +10.7% Ergo up** | `84,864/84,864` nz `0.000e+00` ([`test_hyper_v145_x16.cpp`](../../tools/test_hyper_v145_x16.cpp)) |
+| `Q4_K_x16` (15T NUMA-0, `k=4096 c=64`, v14.5 → v14.6) | `1190 / 1944 / 1970G` (`NR=4/8/12`) | **`1321 / 2231 / 2397G`** (`304G` 1c) | **+11.0% / +14.8% / +21.7%** (**+54.3%** 1c) | `288/288` (`165,984` nz `0.000e+00`, [`test_hyper_v146_x16.cpp`](../../tools/test_hyper_v146_x16.cpp)) |
+| `Q5_K_x16` (15T NUMA-0, `k=4096 c=64`, v14.5 → v14.6) | `1010 / 1238 / 1213 / 1872G` (`NR=4/8/10/12`) | **`1735 / 2279 / 2406 / 2479G`** | **+71.8% / +84.1% / +98.3% / +32.4%** | `0.000e+00` |
+| `Q6_K_x16` (15T NUMA-0, `k=4096 c=64`, v14.5 → v14.6) | `1598 / 1919 / 1384G` (`NR=4/8/12`) | **`1880 / 2180 / 2162G`** (`192.7 GB/s` NR4) | **+17.6% / +13.6% / +56.2%** | `0.000e+00` |
+| `MXFP4_x16` gate+up prefill (`c64 → c256`) & decode (`c64`, 15T NUMA-0, v14.6) | `2601G` prefill / `2549G` `NR10` dec | **`3907G`** prefill / **`2832G`** `NR10` dec | **+50.2% prefill / +11.1% dec** (`+18.8%` peak) | `0.000e+00` |
 
 ### On-load Hadamard-256 `NF4` trunk / output / DSpark repacking (and why `NF3` was rejected)
 Dense trunk, output, and DSpark tensors (`Q8_0`, `Q6_K`, `BF16`) are read on every verify step regardless of MoE routing. Repacking them on load into Hadamard-256 `NF4` (`GGML_CPU_NF_TRUNK=nf4`, `GGML_CPU_NF_OUTPUT=nf4`, `GGML_CPU_NF_DSPARK=nf4`, 4.25 bpw) shrinks working-set DRAM traffic roughly 2× vs `Q8_0` and 3.75× vs `BF16`, while keeping routed MoE experts in their native lossless format (`GGML_CPU_NF_EXPS=0`).
 
 In v14.5, an audit of `dspark-DeepSeek-V4.1-Flash-1214-BF16.gguf` revealed that its **150.0 MiB `BF16` `fc.weight`** and `joint_proj.weight` were bypassing `GGML_CPU_NF_DSPARK=nf4` (which previously allowed `BF16` only on `markov_w2.weight`), wasting ~37% of DSpark's per-step DRAM reads. Extending `BF16 → NF4-prepk` to `fc.weight` and `joint_proj.weight` (while keeping `markov_w1.weight` un-repacked for `ggml_get_rows`) shrank `fc.weight` from **150 MiB → 40 MiB**.
 
-**Refuted / rejected precision reductions:**
+**Refuted / rejected experiments:**
 - **Lossy `NF3` on DeepSeek-V4.1 routed experts (Hyper v11):** cut forward pass time (`92 ms → 80 ms`), but dropped DSpark acceptance from **59.7% → 50.8%**, hurting both quality and net tok/s. Abandoned; routed experts stay 100% lossless native `MXFP4`.
 - **`NF3` on Kimi trunk weights (Hyper v14.3):** microbench showed `NF3` (`42.7 GB/s @ NR=8`, `33.0 GB/s @ NR=10`) was slower per token at `NR=10` than `NF4` due to 3-bit unpack overhead. Kept `NF4`.
+- **K-tiled L1-resident `MXFP4_x16` (`K_TILE = 32 / 48 / 64`, Hyper v14.6):** 15-core NUMA-0 A/B (`300/300` bit-exact) showed streaming `outs[NR]` across K-tiles did not beat full-K packing (`3,758–3,761G` vs `3,799–3,907G` at `chunk=256`); dropped K-tiling in favor of the `MOE_TILE_BATCH` 256-row clamp (`+50.2%`) and `nc >= (NR <= 5 ? 64 : 128)` pack threshold (`+6–18.8%`).
 
 ## 4. Long-context sparse attention and indexer acceleration
 
@@ -105,7 +110,7 @@ On live Kimi K3.1 Pro long-context prefill (`0 → 12,288` tokens), these change
 ## 6. Validation boundaries and limits
 
 - **Hardware specificity:** The AVX-512 VNNI kernels target Intel Cascade Lake-SP or newer (`-DGGML_AVX512_VNNI=ON`). Machines without AVX-512 VNNI will fall back to scalar/generic paths and will not reproduce these speeds.
-- **Bit-exactness scope:** All `x16` GEMM/GEMV rewrites (`Q2_K`, `Q3_K`, `MXFP4`, `Q8_0`, `NF4`) are verified bit-exact (`0.000e+00`) against their respective single-column GEMVs. Enabling `GGML_CPU_NF_TRUNK=nf4` / `NF_OUTPUT=nf4` / `NF_DSPARK=nf4` changes weights from `Q8_0`/`BF16` to Hadamard-256 `NF4` at load time; enabling `ENABLE_MOE_POOL=1` on Kimi trades exact per-token middle-layer KDA routing for shared batch expert pooling and is **off by default** in [`profiles/launch-kimi-k31-pro.sh`](../../profiles/launch-kimi-k31-pro.sh).
-- **Cross-model numbers are not directly comparable:** DeepSeek-V4.1-Flash (16B active, 400 GiB footprint) and Kimi-K3.1-Pro-General (1.76T total / ~105B active, 646 GiB footprint) have different active byte footprints, draft acceptance profiles, and context depths. See the individual model guides for exact workloads and caveats:
+- **Bit-exactness scope:** All `x16` GEMM/GEMV rewrites (`Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `MXFP4`, `Q8_0`, `NF4`) are verified nonzero and bit-exact (`0.000e+00` after `ggml_cpu_init()`) against their respective single-column GEMVs. Enabling `GGML_CPU_NF_TRUNK=nf4` / `NF_OUTPUT=nf4` / `NF_DSPARK=nf4` changes weights from `Q8_0`/`BF16` to Hadamard-256 `NF4` at load time; enabling `ENABLE_MOE_POOL=1` on Kimi trades exact per-token middle-layer KDA routing for shared batch expert pooling and is **off by default** in [`profiles/launch-kimi-k31-pro.sh`](../../profiles/launch-kimi-k31-pro.sh).
+- **Cross-model & checkpoint scope:** DeepSeek-V4.1-Flash (16B active, 400 GiB footprint) and Kimi-K3.1-Pro-General (`1.758T` expert-pruned derivative of Moonshot's `2.8T` checkpoint, retaining full `~104–105B` active parameters/token, 646 GiB footprint) have different active byte footprints, draft acceptance profiles, and context depths. See the individual model guides for exact metadata, workloads, and caveats:
   - [DeepSeek-V4.1-Flash-1214 guide](../models/deepseek-v41-flash-1214.md)
   - [Kimi K3.1 Pro guide](../models/kimi-k31-pro.md)

@@ -1,6 +1,15 @@
-# Kimi K3.1 Pro on SR950 Hyper v14.5
+# Kimi K3.1 Pro on SR950 Hyper v14.6
 
-**Status (2026-12-14):** `Kimi-K3.1-Pro-General` (`1.758T` total parameters = `1.702T` routed experts across 536–896 experts/layer + `56.7B` trunk/shared; `~105B` active per token; ~646 GiB mixed `MXFP4`/`Q3_K`/`Q2_K` experts + `Q6_K`/`Q8_0` trunk) runs resident in 755 GiB DDR4 across four CPU sockets with 4-beam Markov-tree DSpark speculation using [`patches/llama.cpp-b13005-sr950-hyper-v14.5.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch).
+**Status (2026-12-14):** `Kimi-K3.1-Pro-General` — a **non-uniformly expert-pruned derivative of Moonshot's `2.8T` (`896` experts/layer) Kimi K3.1 Pro checkpoint** totaling **`1.758T` parameters** (`1.702T` routed experts + `56.7B` trunk/shared) while preserving the **exact same `~104–105B` active parameters per token** (`16` selected routed experts/layer; ~646 GiB mixed `MXFP4`/`Q3_K`/`Q2_K` experts + `Q6_K`/`Q8_0` trunk) — runs resident in 755 GiB DDR4 across four CPU sockets with 4-beam Markov-tree DSpark speculation using [`patches/llama.cpp-b13005-sr950-hyper-v14.6.patch`](../../patches/llama.cpp-b13005-sr950-hyper-v14.6.patch).
+
+## Checkpoint provenance & GGUF metadata
+
+Because Moonshot's full unpruned `2.8T` checkpoint (`896` routed experts across all 92 MoE layers) requires ~950+ GiB at this quantization mix and exceeds a 755 GiB RAM envelope, all Kimi K3.1 Pro measurements in this repository use the **expert-pruned `Kimi-K3.1-Pro-General`** 8-shard GGUF (`646 GiB` on disk). Inspected directly from shard 1 metadata:
+
+- `general.architecture = kimi-k31`, `general.name = Kimi-K3.1-Pro-General`, `split.count = 8`, `split.tensors.count = 2693`
+- `kimi-k31.block_count = 93` (layer `0` dense + 92 MoE layers), `kimi-k31.expert_used_count = 16`, `kimi-k31.expert_shared_count = 2`
+- `kimi-k31.expert_count`: layer `0 = 0`; boundary layers `1, 2, 91, 92 = 896` (full unpruned); middle layers `3..90 = 536..616` (predominantly `536`, with up to `592–616` on selected mid/late layers)
+- **Active compute equivalence:** because `expert_used_count = 16`, `embedding_length = 7168`, `expert_feed_forward_length = 3072`, and `block_count = 93` are unchanged, active FLOPs and per-token DRAM weight reads (`~104–105B` active parameters/token) match the full `2.8T` model; pruning changes total resident RAM capacity (`~950+ GiB → 646 GiB`), not active per-token compute.
 
 ## Architecture and bottlenecks on four CPU sockets
 
@@ -51,6 +60,7 @@ Launch with [`profiles/launch-kimi-k31-pro.sh`](../../profiles/launch-kimi-k31-p
 
 ## Limits
 
+- **Checkpoint scope:** measurements apply to the `1.758T` expert-pruned `Kimi-K3.1-Pro-General` derivative (`536–896` experts/layer), not the unpruned `2.8T` checkpoint (`896` experts on all 92 MoE layers, which requires >950 GiB RAM). Active parameters per token (`~104–105B`) are identical.
 - The 11-task evaluation is an internal reasoning/science/coding regression proxy, not a full benchmark suite. Users requiring strict bit-for-bit token identity with exact routing should leave `ENABLE_MOE_POOL=0` and `tree_margin=1.0`.
 - Commit `6a893d6` (included in `v14.5`) fixed a pre-existing bug where `moe_spec_pool_select_op` could run on 4-token prompt suffix chunks using stale speculative confidence from a prior request.
 - Open prose with low draft acceptance remains bandwidth-bound (~7–10 tok/s) compared to structured coding (`25.63 tok/s` at `85.1%` acceptance).

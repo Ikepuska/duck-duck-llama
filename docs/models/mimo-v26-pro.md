@@ -14,8 +14,8 @@ With speculation, the rate depends on how predictable the text is. The speeds be
 
 For comparison:
 
-- Without speculation the same stack decodes at 7.94 tok/s.
-- Without the tensor-parallel engine it decodes at 1.03 tok/s.
+- Without speculation the same stack decodes at 7.94 tok/s (`speed` prompt: 256 tokens, 2,174-token prompt).
+- Without the tensor-parallel engine it decodes at 1.56 tok/s on the matched `speed` prompt (`5.09×` NUMA TP speedup; 1.03 tok/s was recorded on a separate short math-thinking request).
 
 Prefill runs at 60–69 tok/s at short context. Vision, audio and tool calls are verified on every deploy. [Benchmark](../../benchmarks/mimo-v26-pro-cpu-20260923.md) · [records](../../engineering/2026-09-23/README.md)
 

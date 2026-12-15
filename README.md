@@ -5,7 +5,7 @@
 [![Verify repository](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml/badge.svg)](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > **Proven on commodity server hardware with zero GPUs:**
-> On an older, ~$5,000 four-socket DDR4-2400 server (Lenovo ThinkSystem SR950, 4× Xeon Gold 6242, 755 GiB RAM), this `llama.cpp` / GGML engineering stack runs **DeepSeek-V4.1-Flash-1214 (`748B-A16B`: 552B trunk + MoE experts + 197B Engram) at up to 40.4 tok/s** (**36.0–36.5 tok/s** sustained coding & parallel tool calling, **162–179 tok/s** prefill, **121.9 tok/s** prefill at 28.5K context) — and **1.76-trillion-parameter Kimi K3.1 Pro (`~105B` active, ~646 GiB in RAM) at 9.4 tok/s exact and 15.3–25.6 tok/s** with opt-in selective pooling.
+> On an older, ~$5,000 four-socket DDR4-2400 server (Lenovo ThinkSystem SR950, 4× Xeon Gold 6242, 755 GiB RAM), this `llama.cpp` / GGML engineering stack runs **DeepSeek-V4.1-Flash-1214 (`748B-A16B`: 552B trunk + MoE experts + 197B Engram) at 44.7–45.0 tok/s cold** (sustained C++20 coding & parallel tool calling, **42.3 tok/s** with zero-AllReduce LoRA, **59.2 tok/s** warm suffix n-gram + 4-beam DSpark, **157–179 tok/s** cold prefill, **121.9 tok/s** prefill at 28.5K context) — and **`Kimi-K3.1-Pro-General` (`1.76T` non-uniformly expert-pruned derivative of Moonshot's `2.8T` checkpoint, retaining the full `~104–105B` active parameters/token, ~646 GiB in RAM) at 9.4 tok/s exact and 15.3–25.6 tok/s** with opt-in selective pooling.
 >
 > **And the architecture extends well beyond one machine:** the same multi-socket NUMA tensor parallelism, bit-exact AVX-512 VNNI kernels, sparse flash attention, and multi-beam tree speculation apply to **2-, 4-, and 8-socket Intel Xeon and AMD EPYC Linux servers**, **modern DDR5 systems (600–2,400+ GB/s)**, **private/air-gapped enterprise deployments**, **local coding agents**, and **hybrid CPU-RAM + GPU rigs**.
 
@@ -43,9 +43,9 @@ Every leap below happened in software on the **exact same 0-GPU four-socket DDR4
 
 | Model & challenge | Starting point | After Duck Duck Llama engineering | Real-world leap |
 | --- | --- | --- | --- |
-| **DeepSeek-V4.1-Flash (`748B-A16B`: 552B + 197B Engram)** | `1.80 tok/s` warm short prototype (Sept 2026); `17.55 tok/s` early Hyper v8 | **`34.00 tok/s`** cold 16-task mean (`15/16 = 93.8%` on `1017`, exact `tree_margin=1.0`); **`36.04–40.37 tok/s`** code/tool/agent decode & **`121.9–179.2 tok/s`** prefill up to `28.5K` (`1214`) | **~20× over initial CPU prototype**; surpasses 35–40 tok/s interactive bar with lossless `MXFP4` experts ([guide](docs/models/deepseek-v41-flash-1214.md)) |
-| **Kimi-K3.1-Pro-General (`1.76T`, `~105B` active, ~646 GiB in RAM)** | `~9.1–9.4 tok/s` exact baseline; `511.9 s` (`24.0 tok/s`) `0→12K` prefill (`+9.10 s / +2K` KV) | **`15.30–15.93 tok/s`** 11-task mean (**`25.63 tok/s`** coding) at matched `10/11` accuracy under opt-in `12/16` KDA pooling; **`295.8 s` (`41.6 tok/s`)** `0→12K` prefill (`+1.15 s / +2K` KV) | **`1.73×` faster 12K prefill**, **`8.0×` flatter long-context slope**, **9.4 exact / 15–25 tok/s** on a 1.76T checkpoint in RAM ([guide](docs/models/kimi-k31-pro.md)) |
-| **MiMo-V2.6-Pro-RL (1.02T MoE, 518 GiB)** | `1.03 tok/s` single-node; `1.98 tok/s` at `64K` context | **`7.94 tok/s`** raw 4-way NUMA TP; **`8.8–26.9 tok/s`** with DFlash block drafter (**`16.3`** code); **`6.36 tok/s`** at `64K` context | **`7.7×`** from NUMA TP alone; **`3.2×`** at `64K` context ([guide](docs/models/mimo-v26-pro.md)) |
+| **DeepSeek-V4.1-Flash (`748B-A16B`: 552B + 197B Engram)** | `1.80 tok/s` Sept 2026 short-ctx prototype; `17.55 tok/s` early Hyper v8 (`1017`) | **`34.00 tok/s`** cold 16-task mean (`15/16 = 93.8%` on `1017`, exact `tree_margin=1.0`); **`44.73–44.99 tok/s`** cold code/parallel-tool decode (**`59.21`** warm) & **`157–179 tok/s`** cold prefill (`121.9` @ `28.5K`) on `1214` (Hyper v14.5–v14.6) | Full stack + checkpoint progression from 1.80 tok/s prototype & 17.55 tok/s early engine to **44.7–45.0 tok/s cold** with lossless `MXFP4` experts ([guide](docs/models/deepseek-v41-flash-1214.md)) |
+| **Kimi-K3.1-Pro-General (`1.76T` pruned from `2.8T`; `~104–105B` active, ~646 GiB in RAM)** | `~9.1–9.4 tok/s` exact baseline; `511.9 s` (`24.0 tok/s`) `0→12K` prefill (`+9.10 s / +2K` KV) | **`15.30–15.93 tok/s`** 11-task mean (**`25.63 tok/s`** coding) at matched `10/11` accuracy under opt-in `12/16` KDA pooling; **`295.8 s` (`41.6 tok/s`)** `0→12K` prefill (`+1.15 s / +2K` KV) | **`1.73×` faster 12K prefill**, **`8.0×` flatter long-context slope**, **9.4 exact / 15–25 tok/s** on the 1.76T expert-pruned checkpoint ([metadata & guide](docs/models/kimi-k31-pro.md)) |
+| **MiMo-V2.6-Pro-RL (1.02T MoE, 518 GiB)** | `1.56 tok/s` matched `speed` baseline (`1.03` math-thinking); `1.98 tok/s` at `64K` context | **`7.94 tok/s`** matched 4-way NUMA TP (`speed` prompt); **`8.8–26.9 tok/s`** with DFlash block drafter (**`16.3`** code); **`6.36 tok/s`** at `64K` context | **`5.09×` matched speedup** from NUMA TP alone (`1.56 → 7.94 tok/s`); **`3.2×`** at `64K` context ([guide](docs/models/mimo-v26-pro.md)) |
 | **Multi-socket scaling (1 → 4 sockets)** | `6.37 tok/s` (1 socket) | `16.63 tok/s` (2 sockets) → **`25.94 tok/s`** (4 sockets) | **`4.07×` multi-socket scaling**; independently reproduced on a **2-socket Xeon Silver** host ([report](docs/independent-verification.md)) |
 
 ---
@@ -62,12 +62,12 @@ Every leap below happened in software on the **exact same 0-GPU four-socket DDR4
 - Runs multi-layer LoRA adapters across all four NUMA sockets with **0 extra AllReduces** (394 exact on Kimi) and **`< 1 ms` runtime overhead**, supporting instant per-request hot-swap via `--lora-init-without-apply --lora-scaled`.
 
 ### 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (`NR = 1..12`, bit-exact `0.000e+00`)
-- Eliminates the 4.2× speculative/prefill compute collapse across `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, and Hadamard-256 `NF4` via:
-  - Once-per-matmul **L1 activation prepacking** (`GGML_CPU_NF_PREPK=1`, `GGML_CPU_Q8K_PREPK=1`, stack auto-prepack on `MXFP4_x16`/`Q8_0_x16`) removing scattered pointer chasing;
-  - **Zero inner-loop ZMM stack spills** (`zmm_stack_ops = 0` verified via `objdump`) and zero Port-0 `vpmulld` bottlenecks;
+- Eliminates the 4.2× speculative/prefill compute collapse across **every** `x16` quantization format — `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, and Hadamard-256 `NF4` — via:
+  - Once-per-matmul **L1 activation prepacking** (`GGML_CPU_NF_PREPK=1`, `GGML_CPU_NF_PREPK_3D=1` for 3D batched attention, `GGML_CPU_Q8K_PREPK=1`, `GGML_CPU_Q8K_PREPK_DENSE=1`, and tuned stack auto-prepack on `MXFP4_x16`/`Q8_0_x16`) removing scattered pointer chasing;
+  - **Zero inner-loop ZMM stack spills** (verified via `objdump`), zero `vpmulld` on `Q4_K`/`Q2_K`/`Q3_K`/`NF4`, and `vpmaddwd` bias/min reductions on `Q4_K`/`Q5_K`/`Q6_K`;
   - **4 KiB page-crossing `_MM_HINT_T1` software prefetch** on routed MoE streams;
-  - **2.0×–2.4× wider `MXFP4_x16` / `Q8_0_x16` prefill tiles** (`gemm_wmax2 = 12` in Hyper v14.5).
-- **Measured bit-exact gains (`max_diff = 0.000e+00` vs single-column GEMV):** `+24%` to `+93%` on `Q2_K`/`Q3_K`, `+14.5%` to `+29.6%` on `NF4` trunk (15T NUMA-0), and `+21.1%` to `+44.0%` on 24-token `MXFP4_x16` prefill ([144-case C++ regression test](tools/test_hyper_v145_x16.cpp)).
+  - **2.0×–2.4× wider `MXFP4_x16` / `Q8_0_x16` / `Q4_K` / `Q5_K` prefill tiles** (`gemm_wmax2 = 12`, plus `MOE_TILE_BATCH` 256-row clamping in Hyper v14.6).
+- **Measured bit-exact gains (`max_diff = 0.000e+00` vs single-column GEMV across `165,984/165,984` nonzero outputs):** `+24%` to `+93%` on `Q2_K`/`Q3_K`, `+14.5%` to `+29.6%` on `NF4` trunk, `+21.7%` `Q4_K` / `+98.3%` `Q5_K` / `+56.2%` `Q6_K` (`192.7 GB/s` at `NR=4`) on 15 cores, and `+50.2%` on 15-core `MXFP4` gate+up prefill / `+11.1%` (`+18.8%` peak) on decode tiles ([288-case C++ regression test](tools/test_hyper_v146_x16.cpp) · [144-case v14.5 test](tools/test_hyper_v145_x16.cpp)).
 
 ### 4. Lossless-expert working-set compression
 - Repacks bandwidth-heavy dense trunk, output head, and DSpark drafter matrices (`Q8_0`, `Q6_K`, `BF16` — including DSpark's 150 MiB `BF16` `fc.weight` → 40 MiB in v14.5) to Hadamard-256 `NF4-prepk` at load time (`4.25 bpw`) while keeping routed MoE experts **100% lossless native `MXFP4` / `Q2_K` / `Q3_K`** (`GGML_CPU_NF_EXPS=0`).
@@ -109,11 +109,11 @@ All figures below were measured on the reference 4-socket DDR4-2400 host (0 GPUs
 
 | Model | Resident scale | Engine stack | Measured performance | Guide |
 | --- | --- | --- | --- | --- |
-| **DeepSeek-V4.1-Flash-1214 / 1017** | 748.5B total (551.9B + 196.6B Engram; 16B active, ~400 GiB RAM) | Hyper v14.4–v14.5 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` DSpark | **36.0–40.4 tok/s** decode (**32.7** @ 9.5K); **162–179 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek v14.5](docs/models/deepseek-v41-flash-1214.md) |
-| **Kimi-K3.1-Pro-General** | 1.758T total (~105B active, ~646 GiB RAM, `dio`) | Hyper v14.3–v14.5 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
-| **MiMo-V2.6-Pro-RL** | 1.02T (42B active, 518 GiB) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision | **8.8–26.9 tok/s** (**16.3** code; **7.94** raw vs **1.03** single-node); **6.4 tok/s** @ 64K; vision/audio/tools verified | [MiMo-V2.6-Pro](docs/models/mimo-v26-pro.md) |
+| **DeepSeek-V4.1-Flash-1214 / 1017** | 748.5B total (551.9B + 196.6B Engram; 16B active, ~400 GiB RAM) | Hyper v14.5–v14.6 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` 4-beam DSpark | **44.7–45.0 tok/s** cold code/tools (**42.3** w/ LoRA, **59.2** warm; **32.7** @ 9.5K); **157–179 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek v14.6](docs/models/deepseek-v41-flash-1214.md) |
+| **Kimi-K3.1-Pro-General** | 1.758T pruned derivative of Moonshot's 2.8T (`536–896` experts/layer; full ~104–105B active, ~646 GiB RAM, `dio`) | Hyper v14.3–v14.6 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
+| **MiMo-V2.6-Pro-RL** | 1.02T (42B active, 518 GiB) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision | **8.8–26.9 tok/s** (**16.3** code; **7.94** raw vs **1.56** matched single-node = **5.09×**); **6.4 tok/s** @ 64K; vision/audio/tools verified | [MiMo-V2.6-Pro](docs/models/mimo-v26-pro.md) |
 | **GLM-5.3-Flash** | MoE Q4 / Q8 + MTP2 | 4-socket NUMA TP + 17 decode-series patches (blocked indexer, coupled sampling) | **19.8–20.6 tok/s** @ 4K (**12.6** @ 128K); Q8 raw **239–241 GB/s** counter-measured DRAM | [GLM-5.3-Flash](docs/models/glm-flash.md) |
-| **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision | NUMA TP + corrected gather + v14.5 zero-row fix + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident w/ DeepSeek-V4.1 | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |
+| **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision (`UD-Q6_K_XL`) | Hyper v14.6 zero-spill `Q6_K`/`Q5_K`/`Q4_K` + dense `Q8K_PREPK` + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident **219.6 tok/s** cold 4K prefill (**+4.0%** in v14.6) & **34.7–37.7 tok/s** decode | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |
 
 Full table (including [GLM-5.3 Full](docs/models/glm-full.md), [historical native DeepSeek](docs/models/deepseek-v41.md), Qwen-Image-2.1 on CPU, and component microbenchmarks): [**Recorded results**](docs/results.md).
 
@@ -121,7 +121,7 @@ Full table (including [GLM-5.3 Full](docs/models/glm-full.md), [historical nativ
 
 ## Quick start
 
-### 1. Build the unified Hyper v14.5 engine (`llama.cpp` `b13005`)
+### 1. Build the unified Hyper v14.6 engine (`llama.cpp` `b13005`)
 
 On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` prevents OpenMP threads from contending with per-socket NUMA worker teams):
 
@@ -129,8 +129,8 @@ On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` prevents OpenMP threads f
 git clone https://github.com/ggml-org/llama.cpp.git
 cd llama.cpp
 git checkout 0a069810e605f3d5486bfea489164dba46647614
-git apply --check /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.5.patch
-git apply /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.5.patch
+git apply --check /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.6.patch
+git apply /path/to/duck-duck-llama/patches/llama.cpp-b13005-sr950-hyper-v14.6.patch
 
 cmake -S . -B build-hyper \
   -DCMAKE_BUILD_TYPE=Release \
@@ -172,7 +172,7 @@ python3 tools/check_repository.py
 python3 tools/search_archive.py engram --kind notes --limit 10
 ```
 
-`check_repository.py` checks all SHA-256 manifests, catalog integrity, Python syntax, local documentation links, and portable regression tests without starting a model. See [reproduction](docs/reproducing.md) for full engine reconstruction and C++ kernel unit tests ([`tools/test_hyper_v145_x16.cpp`](tools/test_hyper_v145_x16.cpp)).
+`check_repository.py` checks all SHA-256 manifests, catalog integrity, Python syntax, local documentation links, and portable regression tests without starting a model. See [reproduction](docs/reproducing.md) for full engine reconstruction and C++ kernel unit tests ([`tools/test_hyper_v146_x16.cpp`](tools/test_hyper_v146_x16.cpp) · [`tools/test_hyper_v145_x16.cpp`](tools/test_hyper_v145_x16.cpp)).
 
 > Note: the repository's history was rewritten on 2026-09-24 as part of a privacy review; discard clones made before then and clone again.
 
@@ -232,10 +232,10 @@ flowchart LR
 
 | Directory | Contents |
 | --- | --- |
-| [patches/](patches/README.md) | Pinned `llama.cpp` patches (including [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.5.patch)), SHA-256 checksums, porting notes, and upstream attribution |
+| [patches/](patches/README.md) | Pinned `llama.cpp` patches (including [`llama.cpp-b13005-sr950-hyper-v14.6.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.6.patch)), SHA-256 checksums, porting notes, and upstream attribution |
 | [profiles/](profiles/README.md) | Parameterized shell & JSON launchers for 2-socket, 4-socket, and arbitrary-socket Linux hosts |
 | [docs/](docs/README.md) | Engineering case studies, [hardware sizing & deployment](docs/hardware-sizing-and-deployment.md), [env var reference](docs/environment-variables.md), [results](docs/results.md), [model guides](docs/models/README.md), and [economics](docs/case-for-cpu-multichannel.md) |
-| [tools/](tools/README.md) | Repository verification, GGUF/`--ple` validation, 144-case bit-exact C++ kernel tests, context-depth curves, DRAM counter scripts, and archive search |
+| [tools/](tools/README.md) | Repository verification, GGUF/`--ple` validation, 288-case nonzero bit-exact C++ kernel tests, context-depth curves, DRAM counter scripts, and archive search |
 | [benchmarks/](benchmarks/README.md) | Dated benchmark reports, Cascade Lake VNNI microarchitecture studies, FP16 attention analysis, and refuted claims |
 | [engineering/](engineering/README.md) | Dated source snapshots, complete historical engine patches, and hash-verified evidence manifests |
 

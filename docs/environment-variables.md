@@ -1,6 +1,6 @@
-# SR950 Hyper v14.5 Environment Variable & Runtime Control Reference
+# SR950 Hyper v14.6 Environment Variable & Runtime Control Reference
 
-This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v14.5.patch`](../patches/llama.cpp-b13005-sr950-hyper-v14.5.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in via environment variables so stock `llama.cpp` behavior stays intact when unset.
+This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v14.6.patch`](../patches/llama.cpp-b13005-sr950-hyper-v14.6.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in via environment variables so stock `llama.cpp` behavior stays intact when unset.
 
 For ready-to-run combinations, see the launchers in [`profiles/`](../profiles/README.md).
 
@@ -30,14 +30,14 @@ All `x16` kernels below are verified bit-exact (`max_diff = 0.000e+00`) against 
 
 | Variable | Recommended value | Effect |
 | --- | --- | --- |
-| `GGML_CPU_X16_MXFP4`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0` | `1` | Enables the AVX-512 VNNI 16-row repacked kernels for each quantization format. Hyper v14.5 expands `MXFP4_x16` and `Q8_0_x16` to zero-spill L1-prepacked `NR=1..12` (`gemm_wmax2=12`). |
+| `GGML_CPU_X16_MXFP4`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0` | `1` | Enables the AVX-512 VNNI 16-row repacked kernels for each quantization format. Hyper v14.5–v14.6 expand **all** formats (`MXFP4`, `Q8_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`) to zero-inner-loop-spill L1-prepacked `NR=1..12` (`gemm_wmax2=12`). |
 | `GGML_CPU_X16_GEMM` | `1` | Enables multi-column (`NR > 1`) GEMM dispatch during speculative verification and prefill instead of looping single-column GEMVs. |
 | `GGML_CPU_X16_ATTN3D` | `1` | Enables 3D tensor repacking for batched attention projections (`attn_output_a`, etc.). |
 | `GGML_CPU_X16_PREFETCH` | `1` | Enables 4 KiB page-crossing `_MM_HINT_T1` software prefetching on routed MoE streams. |
-| `GGML_CPU_NF_PREPK` | `1` | Once-per-matmul L1 activation prepacking (`ypk/b0/b1/dx`) for zero-spill `NF4`/`NF3` kernels (`NR=1..16`). |
-| `GGML_CPU_Q8K_PREPK` | `1` | Shared once-per-`MUL_MAT_ID` L1 activation buffer for single-load 1-group `{1to16}` `Q2_K`/`Q3_K` kernels (especially impactful on Kimi K3.1 Pro). |
+| `GGML_CPU_NF_PREPK` / `GGML_CPU_NF_PREPK_3D` | `1` / `1` | Once-per-matmul L1 activation prepacking (`ypk/b0/b1/dx`) for zero-spill `NF4`/`NF3` kernels (`NR=1..16`); `NF_PREPK_3D` (v14.6, default on) extends prepacking to 3D batched attention (`ne12 > 1`). |
+| `GGML_CPU_Q8K_PREPK` / `GGML_CPU_Q8K_PREPK_DENSE` | `1` / `1` | Shared once-per-op L1 activation buffer for `Q2_K`/`Q3_K`/`Q4_K`/`Q5_K`/`Q6_K` kernels; `Q8K_PREPK_DENSE` (v14.6, default on) covers dense `MUL_MAT`, gated-FFN, and sibling projections. |
 | `GGML_CPU_X16_CHUNK_MAX` / `GGML_CPU_X16_CHUNK_MAX_BATCH` | `32` or `64` / `64` | Row chunking granularity per thread for decode and prefill (`32` for DeepSeek/Qwen4, `64` for Kimi). |
-| `GGML_CPU_X16_MOE_TILE_DECODE` / `GGML_CPU_X16_MOE_TILE_BATCH` | `64` / `512` | Output-row tiling for `MUL_MAT_ID` routed experts on decode and prefill batches. |
+| `GGML_CPU_X16_MOE_TILE_DECODE` / `GGML_CPU_X16_MOE_TILE_BATCH` | `64` / `512` | Output-row tiling for `MUL_MAT_ID` routed experts on decode and prefill batches (v14.6 clamps fused gate+up batch tiles cleanly to `256` instead of falling back to `64`). |
 | `GGML_MP_CPU_CTL` | `0x2007` | Bitmask enabling fused AVX-512 activations/MoE ops and multi-pass dispatch fast paths. |
 | `GGML_MP_ROUTER_BF16` | `1` | Uses BF16 router weight fast path when available. |
 
