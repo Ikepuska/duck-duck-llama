@@ -1,15 +1,21 @@
 cff-version: 1.2.0
-message: "If you use this engineering work, cite the repository and the specific experiment or source snapshot."
+title: "Duck Duck Llama: Zero-GPU Multi-Socket CPU Inference for Frontier Sparse MoE LLMs"
+message: "If you reference these NUMA tensor-parallel patches, AVX-512 VNNI kernels, or measurements, please cite this repository."
 type: software
-title: "Duck Duck Llama: Multi-socket CPU Inference Engineering"
 authors:
-  - name: InfoSystemic
+  - name: "InfoSystemic"
 repository-code: "https://github.com/InfoSystemic/duck-duck-llama"
 url: "https://github.com/InfoSystemic/duck-duck-llama"
-abstract: "Source patches, runtime profiles, benchmark tools, numerical validation, and experimental evidence for large-model inference on multi-socket CPUs."
+license: MIT
+date-released: "2026-12-14"
 keywords:
-  - CPU inference
-  - NUMA
-  - quantization
-  - speculative decoding
-  - llama.cpp
+  - cpu-inference
+  - llama-cpp
+  - mixture-of-experts
+  - numa
+  - tensor-parallelism
+  - avx512-vnni
+  - speculative-decoding
+  - sparse-attention
+  - deepseek
+  - kimi

@@ -17,6 +17,30 @@ The same scope runs in [GitHub Actions](../.github/workflows/verify.yml). The CP
 
 ## 2. Reconstruct the right source tree
 
+### Current flagship line: SR950 Hyper v14.5 (`llama.cpp` `b13005`, single patch)
+
+For DeepSeek-V4.1-Flash (`1017` / `1214`), Kimi K3.1 Pro (1T), and Qwen4-35B-A3B on any 2-, 4-, or 8-socket Linux AVX-512 VNNI host, reconstruct the engine directly from upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`) with a single patch:
+
+```bash
+PROJECT_ROOT="$PWD"
+git clone https://github.com/ggml-org/llama.cpp.git /path/to/llama-hyper-work
+git -C /path/to/llama-hyper-work checkout --detach 0a069810e605f3d5486bfea489164dba46647614
+git -C /path/to/llama-hyper-work apply --check "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.5.patch"
+git -C /path/to/llama-hyper-work apply "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v14.5.patch"
+
+cmake -S /path/to/llama-hyper-work -B /path/to/llama-hyper-work/build-hyper \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DGGML_OPENMP=OFF \
+  -DGGML_AVX512_VNNI=ON \
+  -DGGML_NATIVE=ON \
+  -DLLAMA_BUILD_SERVER=ON
+cmake --build /path/to/llama-hyper-work/build-hyper -j --target llama-server
+```
+
+Verify the v14.5 `MXFP4_x16` / `Q8_0_x16` (`NR=1..12`) kernels with [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp) (`144/144` bit-exact `0.000e+00`), and configure `DEVICES`, `TENSOR_SPLIT`, and `THREADS` for your server using [hardware sizing & deployment](hardware-sizing-and-deployment.md) and [`profiles/`](../profiles/README.md).
+
+### Historical September 2026 source bundles
+
 The [latest bundle inventory](../engineering/2026-09-12/source-bundles.json) records public repositories, exact base commits, patch hashes, changed-source hashes, and reconstructed tree IDs. Each complete patch describes an alternative engine tree. Pick one model/source line; do not stack complete patches for different trees.
 
 For example, the isolated DeepSeek port's source can be reconstructed with:

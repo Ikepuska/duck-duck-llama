@@ -15,10 +15,10 @@ This guide is the curated entry point to Duck Duck Llama. Each case study connec
 
 ## Read by task
 
+- **Deploy on your own server:** [hardware sizing, deployment & troubleshooting](hardware-sizing-and-deployment.md), [environment variable reference](environment-variables.md), [reproduction](reproducing.md), and [profiles](../profiles/README.md).
 - **Assess the results:** [measurements](results.md), [methodology](methodology.md), and [model status](models/README.md).
 - **Understand the implementation:** [architecture](architecture.md), the case studies above, and [source provenance](provenance.md).
-- **Run or extend the work:** [reproduction](reproducing.md), [tools](../tools/README.md), [profiles](../profiles/README.md), and [contribution guidance](../CONTRIBUTING.md).
-- **Find the original experiment:** [archive index](../engineering/README.md) and `python3 tools/search_archive.py QUERY`.
+- **Extend or audit the work:** [tools](../tools/README.md), [contribution guidance](../CONTRIBUTING.md), [archive index](../engineering/README.md), and `python3 tools/search_archive.py QUERY`.
 - **See what remains:** [roadmap](roadmap.md).
 - **See it on another machine:** [independent verification](independent-verification.md), a two-socket reproduction by an outside tester.
 

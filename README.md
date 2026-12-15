@@ -1,78 +1,129 @@
 # Duck Duck Llama
 
-**High-speed, zero-GPU CPU inference for frontier sparse MoE LLMs (up to 1T+ parameters) on multi-socket servers.**
+**Zero-GPU CPU inference for frontier 100B–1T+ sparse MoE LLMs on multi-socket Linux servers.**
 
-[![Verify repository](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml/badge.svg)](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml)
+[![Verify repository](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml/badge.svg)](https://github.com/InfoSystemic/duck-duck-llama/actions/workflows/verify.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[Quick start](#quick-start) · [Core capabilities](#core-capabilities) · [Measured results](docs/results.md) · [Case studies](docs/README.md#engineering-case-studies) · [Model guides](docs/models/README.md) · [Reproduce](docs/reproducing.md)
+> **Proven on commodity server hardware with zero GPUs:**
+> On an older, ~$5,000 four-socket DDR4-2400 server (Lenovo ThinkSystem SR950, 4× Xeon Gold 6242, 755 GiB RAM), this `llama.cpp` / GGML engineering stack runs **DeepSeek-V4.1-Flash-1214 (552B) at up to 40.4 tok/s** (**36.0–36.5 tok/s** sustained coding & parallel tool calling, **162–179 tok/s** prefill, **121.9 tok/s** prefill at 28.5K context) — and **1-trillion-parameter Kimi K3.1 Pro (~646 GiB in RAM) at 15.3–25.6 tok/s**.
+>
+> **And the architecture extends well beyond one machine:** the same multi-socket NUMA tensor parallelism, bit-exact AVX-512 VNNI kernels, sparse flash attention, and multi-beam tree speculation apply to **2-, 4-, and 8-socket Intel Xeon and AMD EPYC Linux servers**, **modern DDR5 systems (600–2,400+ GB/s)**, **private/air-gapped enterprise deployments**, **local coding agents**, and **hybrid CPU-RAM + GPU rigs**.
+
+[Quick start](#quick-start) · [Before vs. after](#what-software-engineering-unlocked) · [Core capabilities](#core-capabilities) · [Measured results](docs/results.md) · [Hardware sizing & deployment](docs/hardware-sizing-and-deployment.md) · [Env var reference](docs/environment-variables.md) · [FAQ](#frequently-asked-questions)
 
 ---
 
-## Why this project exists
+## Why this matters: breaking the VRAM wall for sparse MoE LLMs
 
-Modern frontier open-weight models — **DeepSeek-V4.1-Flash (552B)**, **Kimi K3.1 Pro (1T)**, **MiMo-V2.6-Pro (1.02T)**, **GLM-5.3**, and **Qwen4** — are sparse **Mixture-of-Experts (MoE)** architectures. They require **200–700+ GiB** of memory just to load, yet activate only a small fraction of their parameters per token.
+Frontier open-weight models — **DeepSeek-V4.1-Flash (552B)**, **Kimi K3.1 Pro (1T)**, **MiMo-V2.6-Pro (1.02T)**, **GLM-5.3**, and **Qwen4** — are sparse **Mixture-of-Experts (MoE)** architectures. They require **200–700+ GiB** of memory just to load, yet activate only a small fraction of their parameters per token.
 
-That creates a structural asymmetry:
+That creates a dramatic hardware asymmetry ([full economics & active-bytes breakdown](docs/case-for-cpu-multichannel.md)):
 
-- **Memory capacity is the first wall.** Holding a 500B–1T checkpoint in GPU VRAM takes 8–16+ flagship cards ($40k–$110k+ in silicon). Multi-socket Linux servers (2-, 4-, or 8-socket Xeon or EPYC hosts with 512 GiB–2 TiB of multi-channel DDR4/DDR5) solve the capacity wall at roughly **30× lower cost per GiB** ([The case for CPU + multi-channel memory](docs/case-for-cpu-multichannel.md)).
-- **The remaining bottleneck is software, not just silicon.** Stock CPU inference engines cannot shard tensors across NUMA sockets, stall on cross-socket barriers and collectives, suffer AVX-512 register spills on speculative/prefill batches, re-stream KV caches unnecessarily during verification, and scan masked sparse-attention columns in $O(n_{\text{kv}})$.
+| Platform | Approximate Street Cost | Usable Memory | Aggregate Bandwidth | Cost per GiB | Can hold 552B DeepSeek or 1T Kimi? |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Consumer flagship GPU (32 GiB VRAM) | ~$7,000 | 32 GiB | ~1,800 GB/s | ~$219 / GiB | No (needs 16–24 cards / $112k+) |
+| Used 4-socket DDR4 server (24 channels) | ~$5,000 | **755 GiB** | **360–435 GB/s** | **~$7 / GiB** | **Yes — 36–40 tok/s DeepSeek, 15–25 tok/s Kimi** |
+| Modern 2-/4-socket DDR5 Xeon / EPYC | Enterprise | **512 GiB–4 TiB** | **600–2,400+ GB/s** | Multi-channel DRAM | **Yes — higher bandwidth, fewer hops** |
 
-**Duck Duck Llama** is an open, reproducible `llama.cpp` / GGML CPU inference engineering stack that closes that gap. It combines a multi-socket NUMA tensor-parallel runtime, bit-exact AVX-512 VNNI kernels, long-context sparse attention and indexer acceleration, multi-beam speculative decoding, parameterized launch profiles, and hardware-counter verification — turning multi-socket CPU servers into fast, interactive serving platforms for 35B–1T+ models with **zero GPUs**.
+**Memory capacity is ~30× cheaper in multi-channel server RAM than in GPU VRAM — so why did stock CPU inference still crawl at 1–2 tok/s?**
 
-> While all primary measurements in this repository were taken on one reference four-socket host (4× Xeon Gold 6242, 64 physical cores, 755 GiB DDR4-2400, 360–435 GB/s aggregate, no GPU), the NUMA tensor-parallel backend, kernels, and parameterized launchers apply broadly to **2-socket, 4-socket, and larger Linux NUMA servers** (Xeon Cascade Lake-SP / Ice Lake / Sapphire–Granite Rapids and AVX-512 EPYC Genoa / Turin), multi-channel workstations, and hybrid CPU-RAM + GPU systems. The engine has already been [independently reproduced on a two-socket Xeon Silver machine](docs/independent-verification.md).
+Because stock CPU inference stacks were never engineered for multi-socket NUMA sparse MoE serving:
+1. Upstream `llama.cpp` has **no multi-device CPU tensor parallelism** — multi-socket servers suffer severe cross-socket memory traffic and single-node bottlenecks.
+2. Multi-column AVX-512 kernels **spill ZMM registers and stall on Port-0 `vpmulld`**, collapsing throughput 4× below DRAM bandwidth during speculative verification and prefill.
+3. Cross-socket MoE reductions ship **16× too many bytes** across UPI/xGMI interconnects, and **LoRA adapters break or trigger extra AllReduces** under tensor parallelism.
+4. At 12K–128K agent context lengths, **sparse-attention indexers and uncompacted KV scans** dominate runtime and make decode fall off a cliff.
+
+**Duck Duck Llama** fixes every one of these bottlenecks in a single, reproducible, MIT-licensed `llama.cpp` patch (`b13005`) backed by bit-exact unit tests, hardware DRAM counter evidence, parameterized launchers, and honest negative results.
+
+---
+
+## What software engineering unlocked
+
+Every leap below happened in software on the **exact same 0-GPU four-socket DDR4 host**:
+
+| Model & challenge | Starting point | After Duck Duck Llama engineering | Real-world leap |
+| --- | --- | --- | --- |
+| **DeepSeek-V4.1-Flash (552B, 16B active)** | `1.80 tok/s` warm short prototype (Sept 2026); `17.55 tok/s` early Hyper v8 | **`34.00 tok/s`** cold 16-task mean (`15/16 = 93.8%` on `1017`, exact `tree_margin=1.0`); **`36.04–40.37 tok/s`** code/tool/agent decode & **`121.9–179.2 tok/s`** prefill up to `28.5K` (`1214`) | **~20× over initial CPU prototype**; surpasses 35–40 tok/s interactive bar with lossless `MXFP4` experts ([guide](docs/models/deepseek-v41-flash-1214.md)) |
+| **Kimi K3.1 Pro (1T MoE, ~646 GiB in RAM)** | `~9.1–9.4 tok/s` exact baseline; `511.9 s` (`24.0 tok/s`) `0→12K` prefill (`+9.10 s / +2K` KV) | **`15.30–15.93 tok/s`** 11-task mean (**`25.63 tok/s`** coding) at matched `10/11` accuracy under opt-in `12/16` KDA pooling; **`295.8 s` (`41.6 tok/s`)** `0→12K` prefill (`+1.15 s / +2K` KV) | **`1.73×` faster 12K prefill**, **`8.0×` flatter long-context slope**, **15–25 tok/s** on a 1T checkpoint in RAM ([guide](docs/models/kimi-k31-pro.md)) |
+| **MiMo-V2.6-Pro-RL (1.02T MoE, 518 GiB)** | `1.03 tok/s` single-node; `1.98 tok/s` at `64K` context | **`7.94 tok/s`** raw 4-way NUMA TP; **`8.8–26.9 tok/s`** with DFlash block drafter (**`16.3`** code); **`6.36 tok/s`** at `64K` context | **`7.7×`** from NUMA TP alone; **`3.2×`** at `64K` context ([guide](docs/models/mimo-v26-pro.md)) |
+| **Multi-socket scaling (1 → 4 sockets)** | `6.37 tok/s` (1 socket) | `16.63 tok/s` (2 sockets) → **`25.94 tok/s`** (4 sockets) | **`4.07×` multi-socket scaling**; independently reproduced on a **2-socket Xeon Silver** host ([report](docs/independent-verification.md)) |
 
 ---
 
 ## Core capabilities
 
-| Capability | What it solves | Key engineering & verified impact |
-| --- | --- | --- |
-| **Multi-socket NUMA tensor parallelism** | Upstream `llama.cpp` has no multi-device CPU tensor split; cross-socket traffic destroys bandwidth scaling | Per-socket `CPU-NUMA` devices with strict `mbind()` locality, pinned worker teams, 64-aligned FFN sharding, non-temporal cross-socket AllReduces, and **16× smaller `ffn_moe_out` PARTIAL AllReduces** (**3.20×** faster prefill collectives; **4.07×** 1→4 socket scaling). [NUMA case study](docs/case-studies/numa-and-bandwidth.md) · [Hyper v14](docs/case-studies/sr950-hyper-v14.md) |
-| **Zero-AllReduce META TP LoRA** | Applying LoRA adapters under `--split-mode tensor` previously failed or forced extra cross-socket AllReduces per layer | Uses exact linearity $B \cdot \sum_s (A_s x_s) = \sum_s (B \cdot A_s x_s)$ to absorb low-rank (`r <= 64`) `MIRRORED` LoRA `B` projections into the `PARTIAL` stream before existing reductions: **0 extra AllReduces**, `< 1 ms` runtime overhead, and per-request hot-swap via `--lora-init-without-apply`. [Hyper v14](docs/case-studies/sr950-hyper-v14.md) |
-| **Zero-spill L1-prepacked AVX-512 VNNI kernels (`NR=1..12`)** | Naive multi-column GEMMs collapse on speculative verify and prefill batches due to ZMM register spills, Port-0 `vpmulld` bottlenecks, and pointer chasing | Rewritten `x16` VNNI kernels for `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, and Hadamard-256 `NF4` with L1 activation prepacking, 0 ZMM stack spills, and 4 KiB page-crossing `_MM_HINT_T1` prefetch: **+24% to +93%** `Q2_K`/`Q3_K` bandwidth, **2.0×–2.4×** fewer `MXFP4`/`Q8_0` prefill DRAM loads (**+21–44%** single-core prefill), **100% bit-exact (`0.000e+00`)**. [Quantization & layout](docs/case-studies/quantization-and-layout.md) · [Unit test](tools/test_hyper_v145_x16.cpp) |
-| **On-load working-set compression (lossless experts)** | Dense trunk, output head, and drafter weights are read every verify step regardless of routing | Repacks `Q8_0`/`Q6_K`/`BF16` trunk, output, and DSpark tensors (including `BF16` `fc.weight`, 150 → 40 MiB) to Hadamard-256 `NF4-prepk` at load time while keeping routed MoE experts in native lossless `MXFP4`/`Q2_K`/`Q3_K`. |
-| **Long-context sparse attention & 10× indexer** | At 12K–128K context, sparse-attention indexers and masked KV scans dominate decode and prefill | L1-resident transposed AVX-512 `LIGHTNING_INDEXER` hitting **140.6 GFLOP/s/core (99.8% FMA roofline; 10.08× prefill, 5.60× 21K decode)**; zero-allocation AVX-512BW sparse DSA `FA_GQA` column compaction (**4.70×** prefill / **4.22×** decode); zero-copy two-segment shared-raw `FA_GQA`; F32-accumulated grouped-query split-KV flash attention (**14×** verify speedup, `4e-2 → 1e-6` error). [Hyper v14](docs/case-studies/sr950-hyper-v14.md) |
-| **Multi-beam speculative decoding & fused ops** | Speculative verification must amortize weight reads without corrupting recurrent/KV state or stalling on rollbacks | Zero-copy 4-beam Markov-tree DSpark with tree-KDA/GDN replay, tree-Engram hashing, and in-place `seq_rm_tree`; suffix n-gram + DSpark hybrid drafting; DFlash block-drafter and detached MTP support; coupled Gumbel-max sampling; fused AVX-512 `moe_weighted_sum` (−2,944 graph nodes), NUMA-replicated `res_predot`, and fused hyper-connections. [Speculative decoding](docs/case-studies/speculative-decoding.md) · [Block drafter](docs/case-studies/block-drafter.md) |
-| **Verification, profiling & safety tooling** | Throughput claims without numerical checks or depth curves hide silent corruption and long-context regressions | Bit-exact kernel tests (`144/144` x16, `3,312/3,312` indexer, F32 attention invariance), pre-launch GGUF & `--ple` MXFP8 type-43 validator ([`check_gguf.py`](tools/check_gguf.py)), uncore DRAM bandwidth & depth-curve profilers, and retained refuted/rejected experiments. [Tools](tools/README.md) |
+### 1. Multi-socket NUMA tensor parallelism & collective elimination
+- **Per-socket `CPU-NUMA` devices:** exposes each Linux NUMA node (`CPU-NUMA0`, `CPU-NUMA1`, ...) with strict `mbind()` memory placement, pinned per-socket worker pools, and 64-aligned FFN sharding (`meta_fused_reduce` cut from `8.86 → 1.91 ms` on DeepSeek-V4.1).
+- **16× smaller MoE AllReduces:** delays `PARTIAL` reduction past linear `ffn_moe_out` / `mtp_ffn_moe_out` expert summation (shape-guarded for per-expert post-norm architectures), cutting 1024-token prefill reductions **3.20×** (`2,094 → 655 ms`) and reaching the UPI latency floor (`25.5 µs`/call across 394 calls on Kimi).
+- **Non-temporal streaming collectives & adaptive spin-yield:** avoids polluting local LLC with remote socket copies (`GGML_META_REDUCE_NT=1`), raises the 4-thread reduction ceiling to `98,304` floats, and yields cleanly past 8,192 barrier spins (~400 µs).
+
+### 2. Zero-AllReduce META TP LoRA (hot-swappable adapters under `--split-mode tensor`)
+- Exploits exact linearity — $B \cdot \sum_s (A_s x_s) = \sum_s (B \cdot A_s x_s)$ — to absorb low-rank (`r <= 64`) `MIRRORED` LoRA `B` projections directly into the `PARTIAL` stream before existing base-layer reductions, fusing chained `PARTIAL + PARTIAL` additions.
+- Runs multi-layer LoRA adapters across all four NUMA sockets with **0 extra AllReduces** (394 exact on Kimi) and **`< 1 ms` runtime overhead**, supporting instant per-request hot-swap via `--lora-init-without-apply --lora-scaled`.
+
+### 3. Zero-spill L1-prepacked AVX-512 VNNI kernels (`NR = 1..12`, bit-exact `0.000e+00`)
+- Eliminates the 4.2× speculative/prefill compute collapse across `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `Q8_0`, `MXFP4`, and Hadamard-256 `NF4` via:
+  - Once-per-matmul **L1 activation prepacking** (`GGML_CPU_NF_PREPK=1`, `GGML_CPU_Q8K_PREPK=1`, stack auto-prepack on `MXFP4_x16`/`Q8_0_x16`) removing scattered pointer chasing;
+  - **Zero inner-loop ZMM stack spills** (`zmm_stack_ops = 0` verified via `objdump`) and zero Port-0 `vpmulld` bottlenecks;
+  - **4 KiB page-crossing `_MM_HINT_T1` software prefetch** on routed MoE streams;
+  - **2.0×–2.4× wider `MXFP4_x16` / `Q8_0_x16` prefill tiles** (`gemm_wmax2 = 12` in Hyper v14.5).
+- **Measured bit-exact gains (`max_diff = 0.000e+00` vs single-column GEMV):** `+24%` to `+93%` on `Q2_K`/`Q3_K`, `+14.5%` to `+29.6%` on `NF4` trunk (15T NUMA-0), and `+21.1%` to `+44.0%` on 24-token `MXFP4_x16` prefill ([144-case C++ regression test](tools/test_hyper_v145_x16.cpp)).
+
+### 4. Lossless-expert working-set compression
+- Repacks bandwidth-heavy dense trunk, output head, and DSpark drafter matrices (`Q8_0`, `Q6_K`, `BF16` — including DSpark's 150 MiB `BF16` `fc.weight` → 40 MiB in v14.5) to Hadamard-256 `NF4-prepk` at load time (`4.25 bpw`) while keeping routed MoE experts **100% lossless native `MXFP4` / `Q2_K` / `Q3_K`** (`GGML_CPU_NF_EXPS=0`).
+
+### 5. Long-context sparse attention & 99.8%-roofline `LIGHTNING_INDEXER`
+- **10× L1-resident transposed AVX-512 `LIGHTNING_INDEXER`:** hits **140.6 GFLOP/s/core (99.8% of Cascade Lake FMA roofline)** — **10.08×** faster on prefill, **5.60×** on 21K decode (`3,312/3,312` unit tests pass).
+- **4.7× sparse DSA `FA_GQA` column compaction:** zero-allocation AVX-512BW mask compaction drops sparse attention from $O(n_{\text{kv}})$ to $O(n_{\text{vis}})$ (**4.70×** prefill, **4.22×** decode at 21K; `max_diff = 2.47e-8`).
+- **Zero-copy two-segment shared-raw `FA_GQA`:** removes 38 `REPEAT` + 38 `CONCAT` nodes on DeepSeek-V4.1 (`14.7 ms → 0.073 ms`) and cuts `FLASH_ATTN_EXT` `23.4 → 3.90 ms`.
+- **F32-accumulated split-KV `FA_GQA`:** **14×** faster on verify-shaped GQA batches while cutting upstream FP16 V-accumulation error from `4e-2 → 1e-6` ([upstream candidate](docs/upstream-candidates.md)).
+
+### 6. Multi-beam Markov-tree speculative decoding & fused model ops
+- **Zero-copy 4-beam Markov-tree DSpark:** tree-KDA/GDN replay, exact tree-Engram hashing, compressed tree-KV masks, in-place `seq_rm_tree` rollback, `sum_root_cond_p` multi-branch gating, suffix n-gram hybrid tail extension, and live runtime tuning via `GGML_DSPARK_CTL`.
+- **Full drafter ecosystem:** also supports DFlash block drafters (MiMo-V2.6-Pro), detached/embedded MTP (Qwen, GLM), and mathematically exact coupled Gumbel-max sampling.
+- **Fused architecture operators:** AVX-512 `moe_weighted_sum` (−2,944 graph nodes on Kimi), NUMA-replicated `res_predot` (halving score dot latency), and fused `dsv4_hc_mixes` (−640 barriers/step).
+
+### 7. Hard-won production reliability fixes & safety tools
+- **Pre-launch GGUF & `--ple` validator ([`tools/check_gguf.py`](tools/check_gguf.py)):** validates shard completeness, split headers, truncation, and refuses `MXFP8` `--ple` Engram files whose ggml type `43` collides with `F8_E4M3` in upstream `llama.cpp`.
+- **Correctness bug fixes included in `b13005` Hyper v14.5:** zero-row `SIGFPE` guard for Qwen4 `crop_before_nextn` on >1024-token prompts; prompt-tail MoE pooling & stale speculative-confidence leak guard across requests; F32 ViT projector fix for SwiGLU `1.1e5` FP16 overflow; relaxed XML tool-call parser; `seq_rm` bounded scan.
 
 ---
 
-## Headline measured results
+## Beyond SR950: broader hardware & real-world use cases
 
-All results below are measured on the four-socket DDR4-2400 reference host (0 GPUs). Each row reflects a distinct model, quantization, workload, and precision setting; they are **not** a cross-model ranking ([methodology and scope](docs/methodology.md)).
+Because the NUMA backend, `x16` VNNI kernels, and parameterized profiles make zero assumptions about one vendor chassis, the stack applies directly to:
 
-| Model | Active / total scale | Engine & stack | Measured throughput | Evidence & limits |
+- **2-socket homelab & SMB servers** (2× Xeon Cascade Lake / Ice Lake or EPYC with 256–512 GiB RAM): override `DEVICES=CPU-NUMA0,CPU-NUMA1` and `TENSOR_SPLIT=1,1` — already [independently reproduced on a 2-socket Xeon Silver host](docs/independent-verification.md).
+- **Modern 2-/4-/8-socket DDR5 servers** (Intel Xeon Sapphire/Emerald/Granite Rapids and AMD EPYC Genoa/Turin): native AVX-512 VNNI with **600–2,400+ GB/s** aggregate DDR5 bandwidth and fewer cross-socket hops.
+- **Private & air-gapped enterprise AI:** deploy 500B–1T+ open-weight reasoning/coding models on existing high-RAM datacenter racks with zero cloud egress and zero multi-GPU procurement.
+- **Zero-cloud local coding agents:** multi-turn agent loops hit `98.7%` KV cache reuse at 28.5K context while executing parallel tool calls at **36.5 tok/s** and structured code generation at **25.6–40.4 tok/s**.
+- **Hybrid CPU-RAM + modest GPU rigs:** keep bulk MoE experts in cheap multi-channel NUMA RAM while offloading dense/prefill paths to a single GPU.
+
+See [**Hardware Sizing, Deployment Patterns & Troubleshooting**](docs/hardware-sizing-and-deployment.md) for RAM sizing matrices (128 GiB → 768 GiB+), topology checklists, and common fixes.
+
+---
+
+## Measured model portfolio
+
+All figures below were measured on the reference 4-socket DDR4-2400 host (0 GPUs). Each row has its own quantization, context depth, and workload; they are **not** a cross-model leaderboard ([methodology](docs/methodology.md)).
+
+| Model | Resident scale | Engine stack | Measured performance | Guide |
 | --- | --- | --- | --- | --- |
-| [**DeepSeek-V4.1-Flash-1214**](docs/models/deepseek-v41-flash-1214.md) | 16B active / 552B total (~400 GiB RAM) | Hyper v14.4–v14.5 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` DSpark | **36.0–40.4 tok/s** decode (code/tools/agent; **32.7** @ 9.5K); **162–179 tok/s** prefill (**121.9** @ 28.5K) | `1017` cold 16-task suite: **34.00 tok/s** mean, **15/16 (93.8%)** passed. [Guide](docs/models/deepseek-v41-flash-1214.md) |
-| [**Kimi K3.1 Pro**](docs/models/kimi-k31-pro.md) | 1T total MoE (~646 GiB RAM, `dio`) | Hyper v14.3–v14.5 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` KDA pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | Pooling is off by default (`ENABLE_MOE_POOL=0`) for exact routing. [Guide](docs/models/kimi-k31-pro.md) |
-| [**MiMo-V2.6-Pro-RL**](docs/models/mimo-v26-pro.md) | 42B active / 1.02T total (518 GiB MXFP4/Q8_0) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision projector | **8.8–26.9 tok/s** by workload (**16.3** code; **7.94** raw vs **1.03** single-node); **6.4 tok/s** @ 64K (was 1.98) | Vision, audio, and tool calls verified; acceptance drives prose rate. [Guide](docs/models/mimo-v26-pro.md) |
-| [**GLM-5.3-Flash**](docs/models/glm-flash.md) | MoE Q4 / Q8 + MTP2 | 4-socket NUMA TP + 17 decode-series patches (blocked indexer, shared worker teams, coupled sampling) | **19.8–20.6 tok/s** @ 4K (**12.6** @ 128K); Q8 raw **239–241 GB/s** counter-measured DRAM | Independently reproduced on a 2-socket Xeon Silver host. [Guide](docs/models/glm-flash.md) · [2-socket report](docs/independent-verification.md) |
-| [**Qwen3.8-Flash-Next**](docs/models/qwen-flash-next.md) & **Qwen4-35B-A3B** | Sparse MoE + MTP + Vision | NUMA TP + corrected gather + Hyper v14.5 zero-row `SIGFPE` fix + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident w/ DeepSeek-V4.1 | [Qwen guide](docs/models/qwen-flash-next.md) · [Launcher](profiles/launch-qwen4-35b-a3b.sh) |
+| **DeepSeek-V4.1-Flash-1214 / 1017** | 552B (16B active, ~400 GiB RAM) | Hyper v14.4–v14.5 (`b13005`), lossless `MXFP4` experts, `Q5_K` `--ple` Engram, exact `tree_margin=1.0` DSpark | **36.0–40.4 tok/s** decode (**32.7** @ 9.5K); **162–179 tok/s** prefill (**121.9** @ 28.5K); `1017` cold 16-task **34.00 tok/s** (15/16) | [DeepSeek v14.5](docs/models/deepseek-v41-flash-1214.md) |
+| **Kimi K3.1 Pro** | 1T MoE (~646 GiB RAM, `dio`) | Hyper v14.3–v14.5 (`b13005`), L1-prepk `Q2_K`/`Q3_K`/`NF4`, 10× indexer, 4.7× sparse DSA `FA_GQA`, 4-beam DSpark | **15.3–15.9 tok/s** 11-task mean (**25.6** code, opt-in `12/16` pool @ matched 10/11; **9.4** exact); **41.6 tok/s** `0→12K` prefill (**1.73×**, **8.0×** flatter slope) | [Kimi K3.1 Pro](docs/models/kimi-k31-pro.md) |
+| **MiMo-V2.6-Pro-RL** | 1.02T (42B active, 518 GiB) | 4-way NUMA TP + DFlash block drafter + split-KV `FA_GQA` + F32 vision | **8.8–26.9 tok/s** (**16.3** code; **7.94** raw vs **1.03** single-node); **6.4 tok/s** @ 64K; vision/audio/tools verified | [MiMo-V2.6-Pro](docs/models/mimo-v26-pro.md) |
+| **GLM-5.3-Flash** | MoE Q4 / Q8 + MTP2 | 4-socket NUMA TP + 17 decode-series patches (blocked indexer, coupled sampling) | **19.8–20.6 tok/s** @ 4K (**12.6** @ 128K); Q8 raw **239–241 GB/s** counter-measured DRAM | [GLM-5.3-Flash](docs/models/glm-flash.md) |
+| **Qwen3.8-Flash-Next & Qwen4-35B-A3B** | Sparse MoE + MTP + Vision | NUMA TP + corrected gather + v14.5 zero-row fix + optional SMT co-residency | **21.5–24.4 prose / 28.5–31.6 code tok/s** (Qwen3.8 Q6/MTP4); Qwen4 co-resident w/ DeepSeek-V4.1 | [Qwen guide](docs/models/qwen-flash-next.md) · [Qwen4 launcher](profiles/launch-qwen4-35b-a3b.sh) |
 
-See [Recorded results](docs/results.md) for the full table including earlier [GLM-5.3 Full](docs/models/glm-full.md), [historical native DeepSeek](docs/models/deepseek-v41.md), Qwen-Image-2.1 on CPU, and component microbenchmarks.
-
----
-
-## Where this applies — and honest limits
-
-**Strong fits:**
-- **Multi-socket Linux servers (2, 4, or 8 sockets)** with high memory capacity and 12–48+ aggregate DDR4/DDR5 channels (used enterprise Xeon Gold/Platinum or EPYC servers costing a fraction of multi-GPU nodes).
-- **Private / air-gapped serving and local coding agents** needing 100B–1T+ models with 64K–256K context and hot-swappable LoRA adapters without cloud APIs or GPU clusters.
-- **Hybrid CPU-RAM + modest GPU deployments**, where bulk MoE experts live in NUMA RAM and dense/prefill paths can offload to a smaller card.
-- **Systems & kernel researchers** looking for bit-exact AVX-512 VNNI references, NUMA collective patterns, and reproducible negative results.
-
-**Honest limits:**
-- **Cold long-context prefill:** even after 1.7×–2.4× prefill acceleration (40–180 tok/s depending on model), cold 100K-token prompts take minutes on CPU vs seconds on GPUs. Prompt caching hides this across multi-turn sessions, not first-turn batch ingestion.
-- **ISA & memory channels:** peak kernel speeds require **AVX-512 VNNI** (Cascade Lake-SP / Ice Lake / Sapphire–Granite Rapids / EPYC Zen 4+). Single-socket dual-channel desktops remain bounded by DRAM bandwidth.
-- **Open-prose speculation:** speculative speedups depend on draft acceptance; structured coding, tool calls, and math see much larger gains than high-entropy open prose.
+Full table (including [GLM-5.3 Full](docs/models/glm-full.md), [historical native DeepSeek](docs/models/deepseek-v41.md), Qwen-Image-2.1 on CPU, and component microbenchmarks): [**Recorded results**](docs/results.md).
 
 ---
 
 ## Quick start
 
-### 1. Build the unified SR950 Hyper v14.5 engine (`b13005`)
+### 1. Build the unified Hyper v14.5 engine (`llama.cpp` `b13005`)
 
-On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` is intentional so per-socket NUMA worker teams do not oversubscribe):
+On a Linux host with AVX-512 VNNI (`-DGGML_OPENMP=OFF` prevents OpenMP threads from contending with per-socket NUMA worker teams):
 
 ```bash
 git clone https://github.com/ggml-org/llama.cpp.git
@@ -90,19 +141,19 @@ cmake -S . -B build-hyper \
 cmake --build build-hyper -j --target llama-server
 ```
 
-### 2. Launch with a parameterized profile
+### 2. Validate weights and launch (2-socket, 4-socket, or larger NUMA host)
 
-Set `DEVICES`, `TENSOR_SPLIT`, and `THREADS` (per socket — leave 1 physical core free per socket) to match your host's NUMA topology (2, 4, or more sockets):
+Set `THREADS` to `physical_cores_per_socket - 1`, and set `DEVICES` / `TENSOR_SPLIT` to match your host's NUMA nodes:
 
 ```bash
-# Optional pre-launch GGUF + --ple metadata validation (zero tensor reads)
+# Pre-launch GGUF + --ple metadata check (zero tensor reads; guards against MXFP8 type-43 collision)
 LLAMA_SERVER=/path/to/build-hyper/bin/llama-server \
 MODEL=/path/to/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf \
 ENGRAM=/path/to/DeepSeek-V4.1-Flash-1214-engram-Q5_K.gguf_file \
 DRAFT=/path/to/dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf \
 ./profiles/launch-deepseek-v41-flash-1214.sh --check
 
-# Serve on 127.0.0.1:8080 (override DEVICES / TENSOR_SPLIT / THREADS for 2-socket hosts)
+# Launch on 127.0.0.1:8080 (for 2-socket hosts, add: DEVICES=CPU-NUMA0,CPU-NUMA1 TENSOR_SPLIT=1,1)
 LLAMA_SERVER=/path/to/build-hyper/bin/llama-server \
 MODEL=/path/to/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf \
 ENGRAM=/path/to/DeepSeek-V4.1-Flash-1214-engram-Q5_K.gguf_file \
@@ -110,11 +161,9 @@ DRAFT=/path/to/dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf \
 ./profiles/launch-deepseek-v41-flash-1214.sh
 ```
 
-Ready-to-use parameterized launchers are also provided for [Kimi K3.1 Pro](profiles/launch-kimi-k31-pro.sh), [Qwen4-35B-A3B](profiles/launch-qwen4-35b-a3b.sh), and arbitrary socket counts ([`profiles/glm-flash-any-sockets.json`](profiles/glm-flash-any-sockets.json)).
+Other ready-to-run parameterized profiles: [Kimi K3.1 Pro](profiles/launch-kimi-k31-pro.sh) · [Qwen4-35B-A3B](profiles/launch-qwen4-35b-a3b.sh) · [Any-socket GLM Flash JSON](profiles/glm-flash-any-sockets.json) · [Full environment variable reference](docs/environment-variables.md).
 
 ### 3. Verify the repository without model weights
-
-On Linux with Python 3.12 and Bash:
 
 ```bash
 git clone https://github.com/InfoSystemic/duck-duck-llama.git
@@ -123,9 +172,50 @@ python3 tools/check_repository.py
 python3 tools/search_archive.py engram --kind notes --limit 10
 ```
 
-`check_repository.py` validates snapshot SHA-256 manifests, catalog integrity, Python syntax, all curated local links, and portable regression tests without starting a model. See [reproduction](docs/reproducing.md) for full engine reconstruction and kernel unit tests (such as [`tools/test_hyper_v145_x16.cpp`](tools/test_hyper_v145_x16.cpp)).
+`check_repository.py` checks all SHA-256 manifests, catalog integrity, Python syntax, local documentation links, and portable regression tests without starting a model. See [reproduction](docs/reproducing.md) for full engine reconstruction and C++ kernel unit tests ([`tools/test_hyper_v145_x16.cpp`](tools/test_hyper_v145_x16.cpp)).
 
 > Note: the repository's history was rewritten on 2026-09-24 as part of a privacy review; discard clones made before then and clone again.
+
+---
+
+## Frequently asked questions
+
+<details>
+<summary><strong>Does this only work on a Lenovo SR950?</strong></summary>
+
+No. The SR950 (4× Xeon Gold 6242, DDR4-2400) is simply the reference host used to measure and validate the stack. The `CPU-NUMA` tensor-parallel backend, `x16` AVX-512 VNNI kernels, sparse flash attention, and parameterized launchers work on any multi-socket Linux x86-64 server with AVX-512 VNNI (2-, 4-, or 8-socket Intel Xeon Cascade Lake-SP through Granite Rapids, or AMD EPYC Genoa/Turin). The engine has already been [independently reproduced on a two-socket Xeon Silver machine](docs/independent-verification.md).
+
+</details>
+
+<details>
+<summary><strong>Where does CPU inference still honestly lose to GPUs?</strong></summary>
+
+1. **Cold long-context prefill:** even after 1.7×–2.4× prefill acceleration (`40–180 tok/s` depending on model), ingesting a brand-new 100K-token prompt takes minutes on CPU versus seconds on GPUs. Prompt caching hides this across multi-turn chats and coding-agent loops (`98.7%` KV reuse), not first-turn bulk document ingestion.
+2. **High-concurrency batch serving:** GPUs win easily when serving dozens of simultaneous independent users.
+3. **Open prose with low speculative acceptance:** coding, tool calling, and structured math get large speculative multipliers (`25–40 tok/s`), while high-entropy creative prose stays closer to the raw memory-bandwidth floor.
+
+</details>
+
+<details>
+<summary><strong>Can I use LoRA adapters with multi-socket tensor parallelism?</strong></summary>
+
+Yes. Hyper v14.5 implements **Zero-AllReduce META TP LoRA linear delay** for low-rank (`r <= 64`) adapters under `--split-mode tensor`, keeping the exact same AllReduce count as base inference (`< 1 ms` overhead). Pass `LORA_SPEC=/path/to/adapter.gguf:1.0` or preload multiple adapters at scale `0.0` with `LORA_INIT_WITHOUT_APPLY=1` for instant per-request hot-swapping.
+
+</details>
+
+<details>
+<summary><strong>Why are rejected and refuted experiments kept in the repository?</strong></summary>
+
+Because CPU inference tuning is full of tempting microbenchmark wins that silently break model quality or real-world throughput: e.g., lossy `NF3` on routed DeepSeek experts cut forward time `92 → 80 ms` but collapsed draft acceptance `59.7% → 50.8%`; naive linear top-k broke tie handling on `-inf` masks and hurt net tok/s `7–17%`; aggressive KDA MoE pooling (`8/12` or `16/24 anc=1`) degraded prose or timed out on code. Keeping negative controls visible prevents others from repeating dead ends.
+
+</details>
+
+<details>
+<summary><strong>Why does <code>tools/check_gguf.py</code> refuse <code>MXFP8</code> <code>--ple</code> Engram files?</strong></summary>
+
+In upstream `llama.cpp` `b13005`, ggml tensor type `43` is assigned to `F8_E4M3`, which collides with external `MXFP8` `--ple` Engram exports and causes load errors or corrupted embeddings. Use `Q5_K`, `Q6_K`, or `IQ4_NL` `--ple` Engram files instead.
+
+</details>
 
 ---
 
@@ -135,33 +225,35 @@ python3 tools/search_archive.py engram --kind notes --limit 10
 flowchart LR
     U[Upstream llama.cpp pinned bases] --> P[Unified & feature patches]
     P --> N[Multi-socket NUMA TP + AVX-512 VNNI kernels]
-    N --> S[Sparse attention, indexer & multi-beam speculation]
+    N --> S[Sparse attention, 10x indexer & multi-beam trees]
     S --> V[Bit-exact unit checks, depth curves & IMC counters]
-    V --> R[Parameterized profiles, case studies & archive]
+    V --> R[Parameterized profiles, deployment guides & archive]
 ```
 
 | Directory | Contents |
 | --- | --- |
-| [patches/](patches/README.md) | Pinned `llama.cpp` patches (starting with [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.5.patch)), SHA-256 checksums, porting notes, and upstream attribution |
-| [profiles/](profiles/README.md) | Parameterized shell/JSON launchers for 2- and 4-socket hosts plus historical host-specific recipes |
-| [docs/](docs/README.md) | Engineering case studies, measured results, methodology, model guides, and the multi-channel CPU economics analysis |
-| [tools/](tools/README.md) | Repository verification, GGUF/`--ple` validation, bit-exact C++ kernel tests, context-depth curves, DRAM counter scripts, and archive search |
-| [benchmarks/](benchmarks/README.md) | Dated benchmark reports, microarchitecture studies (VNNI broadcast, FP16 attention accumulation), and refuted claims |
+| [patches/](patches/README.md) | Pinned `llama.cpp` patches (including [`llama.cpp-b13005-sr950-hyper-v14.5.patch`](patches/llama.cpp-b13005-sr950-hyper-v14.5.patch)), SHA-256 checksums, porting notes, and upstream attribution |
+| [profiles/](profiles/README.md) | Parameterized shell & JSON launchers for 2-socket, 4-socket, and arbitrary-socket Linux hosts |
+| [docs/](docs/README.md) | Engineering case studies, [hardware sizing & deployment](docs/hardware-sizing-and-deployment.md), [env var reference](docs/environment-variables.md), [results](docs/results.md), [model guides](docs/models/README.md), and [economics](docs/case-for-cpu-multichannel.md) |
+| [tools/](tools/README.md) | Repository verification, GGUF/`--ple` validation, 144-case bit-exact C++ kernel tests, context-depth curves, DRAM counter scripts, and archive search |
+| [benchmarks/](benchmarks/README.md) | Dated benchmark reports, Cascade Lake VNNI microarchitecture studies, FP16 attention analysis, and refuted claims |
 | [engineering/](engineering/README.md) | Dated source snapshots, complete historical engine patches, and hash-verified evidence manifests |
 
 ---
 
 ## Research principles
 
-- **Correctness precedes speed.** Every kernel rewrite is checked bit-for-bit or against float64 references and validated at model level before promotion.
-- **Measure at the right operating point.** Short-prompt `llama-bench` hides long-context indexer/KV collapse; we measure across context depth, cold prompts, hardware DRAM counters, and draft acceptance.
-- **Keep the controls and failures.** Output divergence, cache artifacts, and rejected optimizations (`NF3` experts, aggressive MoE pooling, broken linear top-k tie-breaking) stay documented alongside the wins.
+- **Correctness precedes speed.** Every kernel rewrite is checked bit-for-bit (`0.000e+00`) or against float64 references and validated at model level before promotion.
+- **Measure at the right operating point.** Short-prompt `llama-bench` hides long-context indexer/KV collapse; we measure across context depth, cold prompts, hardware IMC DRAM counters, and draft acceptance.
+- **Keep the controls and failures.** Output divergence, cache artifacts, and rejected optimizations stay visible in the record.
 - **Make provenance inspectable.** Every patch pins an exact upstream commit hash and distinguishes locally authored engineering from upstream model support.
 
 This repository publishes engineering artifacts, not model weights or compiled binaries. See [Roadmap](docs/roadmap.md) for open work.
 
-## Attribution and license
+## Attribution, citation & license
 
 Maintained by [InfoSystemic](https://github.com/InfoSystemic). Builds on `llama.cpp`, `GGML`, model publishers, and named upstream contributors; see [provenance](docs/provenance.md) and [patch attribution](patches/ATTRIBUTION.md).
+
+If you reference these measurements, kernels, or NUMA tensor-parallel techniques in technical writing or benchmarks, see [`CITATION.cff`](CITATION.cff) or use GitHub's **Cite this repository** button.
 
 Original project material is available under the [MIT license](LICENSE); imported material retains its own notices and model weights remain under their respective licenses. See [CONTRIBUTING.md](CONTRIBUTING.md) for the evidence expected with an optimization.
