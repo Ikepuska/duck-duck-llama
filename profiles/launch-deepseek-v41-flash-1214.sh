@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DeepSeek-V4.1-Flash-1214 (or 1017) on a 4-socket AVX-512 VNNI CPU host
-# using the SR950 Hyper v14.5 engine (llama.cpp-b13005-sr950-hyper-v14.5.patch).
+# using the SR950 Hyper v15.0 engine (llama.cpp-b13005-sr950-hyper-v15.0.patch).
 #
 # Reference configuration (4x Xeon Gold 6242, 64 physical cores, 755 GiB DDR4):
 #   - Main weights: lossless native MXFP4 routed experts + Q8_0 trunk (e.g. UD-Q4_K_XL)
@@ -131,7 +131,10 @@ export GGML_CPU_FA_GQA_KBLOCK="${GGML_CPU_FA_GQA_KBLOCK:-1}"
 export GGML_CPU_FA_GQA_FUSED="${GGML_CPU_FA_GQA_FUSED:-3}"
 export GGML_CPU_FA_GQA_FUSED_MIN_KV="${GGML_CPU_FA_GQA_FUSED_MIN_KV:-64}"
 export GGML_CPU_FA_GQA_TWO_SEG="${GGML_CPU_FA_GQA_TWO_SEG:-1}"
+export GGML_CPU_FA_GQA_TWO_SEG_IDX="${GGML_CPU_FA_GQA_TWO_SEG_IDX:-1}"
 export GGML_CPU_FA_GQA_SPARSE="${GGML_CPU_FA_GQA_SPARSE:-1}"
+export GGML_CPU_DSV41_INDEXER_TP="${GGML_CPU_DSV41_INDEXER_TP:-1}"
+export GGML_CPU_DSV41_CAND_PREMASK="${GGML_CPU_DSV41_CAND_PREMASK:-1}"
 export GGML_CPU_HC_MIXES_FUSED="${GGML_CPU_HC_MIXES_FUSED:-1}"
 export GGML_LOAD_EVICT_PAGECACHE=1
 export LLAMA_DSV41_SPARSE=1

@@ -12,7 +12,8 @@ it can be audited, reproduced, and rebased deliberately.
 
 | Patch | Pinned llama.cpp base | Scope |
 | --- | --- | --- |
-| [`llama.cpp-b13005-sr950-hyper-v14.9.patch`](llama.cpp-b13005-sr950-hyper-v14.9.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | **Latest:** SR950 Hyper v14.9 unified engine patch (57 files): everything in v14.8 plus 16-column `MXFP4_x16`/`Q8_0_x16` (`NR=1..16`, `522,240/522,240` nonzero bit-exact, `+16.8–21.1%` DRAM-streaming at `N_tok=14..16`, `+33.6%` peak `NR=12→16`, `+7.3–8.2%` L3-hot) and 3D MoE `MUL_MAT_ID` + 4-branch `moe_weighted_sum` Zero-AllReduce META TP LoRA fusion (`1` boundary across 4 partial branches, `max_diff=1.43e-6`); live records: DeepSeek-V4.1 `46.33 tok/s` cold coding / `33.80 tok/s` at 5.4K with 122-site 3D-MoE LoRA, Qwen4 `39.86 tok/s`. Tests: [`tools/test_hyper_v149_x16.cpp`](../tools/test_hyper_v149_x16.cpp), [`tools/test_hyper_v149_meta_lora.cpp`](../tools/test_hyper_v149_meta_lora.cpp) |
+| [`llama.cpp-b13005-sr950-hyper-v15.0.patch`](llama.cpp-b13005-sr950-hyper-v15.0.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | **Latest:** SR950 Hyper v15.0 unified engine patch (57 files): everything in v14.9 plus zero-copy indexed two-segment sparse prefill `FA_GQA` (`ggml_flash_attn_ext_two_seg_idx`, `4.35×–4.64×` on 15 cores at `16K–32K`, `O(1)` scaling, `max_diff=2.24e-8`) and 4-socket head-sharded `LIGHTNING_INDEXER` (`32→8` heads/socket) + cached FP16 candidate-block pre-mask (`4.07×` 32K decode, `2.47×` 32K chunked prefill, `0` mask mismatches); matched live `53,157`-token DeepSeek-V4.1-Flash-1214 A/B: cold prefill `130.1 → 188.5 tok/s` (`+44.9%`, `-126.6 s`, peak `203.93 tok/s`, `197.19 tok/s` to 32K, `5.82×` flatter slope) and `53K`-context decode `24.85 → 30.34 tok/s` (`+22.1%`). Tests: [`tools/test_hyper_v150_sparse_prefill.cpp`](../tools/test_hyper_v150_sparse_prefill.cpp), [`tools/test_hyper_v150_meta_indexer.cpp`](../tools/test_hyper_v150_meta_indexer.cpp) |
+| [`llama.cpp-b13005-sr950-hyper-v14.9.patch`](llama.cpp-b13005-sr950-hyper-v14.9.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.9 unified engine patch (57 files): everything in v14.8 plus 16-column `MXFP4_x16`/`Q8_0_x16` (`NR=1..16`, `522,240/522,240` nonzero bit-exact, `+16.8–21.1%` DRAM-streaming at `N_tok=14..16`, `+33.6%` peak `NR=12→16`, `+7.3–8.2%` L3-hot) and 3D MoE `MUL_MAT_ID` + 4-branch `moe_weighted_sum` Zero-AllReduce META TP LoRA fusion (`1` boundary across 4 partial branches, `max_diff=1.43e-6`); live records: DeepSeek-V4.1 `46.33 tok/s` cold coding / `33.80 tok/s` at 5.4K with 122-site 3D-MoE LoRA, Qwen4 `39.86 tok/s`. Tests: [`tools/test_hyper_v149_x16.cpp`](../tools/test_hyper_v149_x16.cpp), [`tools/test_hyper_v149_meta_lora.cpp`](../tools/test_hyper_v149_meta_lora.cpp) |
 | [`llama.cpp-b13005-sr950-hyper-v14.8.patch`](llama.cpp-b13005-sr950-hyper-v14.8.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.8 unified engine patch (57 files): everything in v14.7 plus 16-column `NF4-prepk` unlock (`+15.1–25.7%` 15-core, up to `6,346 GOPS`) and adaptive balanced MoE `MUL_MAT_ID_ACT` tiling up to `288` rows (`+9.7–23.7%` 15-core `DSV4.1` `MXFP4`, `+5.0–8.0%` live matched full-model speedups: DeepSeek-V4.1 `188.52 tok/s` cold 4K prefill / `43.43 tok/s` cold Rust / `74.01 tok/s` warm; Qwen4 `231.97 tok/s` pp / `32.45 tok/s` code). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
 | [`llama.cpp-b13005-sr950-hyper-v14.7.patch`](llama.cpp-b13005-sr950-hyper-v14.7.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.7 unified engine patch (57 files): everything in v14.6 plus shared-`ypk` fused dual `gate+up` GEMM across all 7 `x16` formats (`+8.4–21.5%` 15-core `MXFP4` decode/verify, `+8.9%` / `4,255 GOPS` prefill, `+16.7–19.8%` Kimi `Q2_K`/`Q3_K`), Kimi `Q2_K`/`Q3_K` `nb <= 32` (`K=7168`) L1-prepack fix, and zero-false-sharing once-per-op `Q8_0`/`MXFP4` dense activation prepacking (`+14.6–48.4%` single-core `Q8_0`, `+5.2%` Qwen4 cold 4.2K prefill to `231.95 tok/s`, `+6.1%` coding decode to `31.79 tok/s`). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
 | [`llama.cpp-b13005-sr950-hyper-v14.6.patch`](llama.cpp-b13005-sr950-hyper-v14.6.patch) | `0a069810e605f3d5486bfea489164dba46647614` (`b13005`) | SR950 Hyper v14.6 unified engine patch (57 files): everything in v14.5 plus zero-inner-loop-spill `Q4_K`/`Q5_K`/`Q6_K` AVX-512 VNNI kernels (`NR=1..12`, zero-`vpmulld` `Q4_K`, up to +98.3% on 15 cores), dense `Q8K_PREPK`, 3D `MUL_MAT` `NF4-prepk`, `MOE_TILE_BATCH` 256-row clamp (+50.2% `MXFP4` gate+up prefill), and `MXFP4`/`Q8_0` decode pack-threshold tuning (+6–18.8%). [Case study](../docs/case-studies/sr950-hyper-v14.md) |
@@ -59,9 +60,9 @@ is documented separately in [`PORTING.md`](PORTING.md). The build-249 CPU-NUMA
 patch has been verified to apply cleanly onto the `glm5next` support line
 (base `2e0e57f1`), which is a different lineage from its own base.
 
-## SR950 Hyper v14.9 (`llama.cpp-b13005-sr950-hyper-v14.9.patch`)
+## SR950 Hyper v15.0 (`llama.cpp-b13005-sr950-hyper-v15.0.patch`)
 
-`llama.cpp-b13005-sr950-hyper-v14.9.patch` (superseding `v14.8`, `v14.7`, `v14.6`, and `v14.5`, all retained alongside it for reproducibility) is a single self-contained delta against upstream
+`llama.cpp-b13005-sr950-hyper-v15.0.patch` (superseding `v14.9` through `v14.5`, all retained alongside it for reproducibility) is a single self-contained delta against upstream
 `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`). It requires no earlier
 patch layers and applies cleanly with `git apply --check`.
 
@@ -71,8 +72,8 @@ Apply and build on an AVX-512 VNNI Linux host (Cascade Lake-SP or newer):
 git clone https://github.com/ggml-org/llama.cpp.git
 cd llama.cpp
 git checkout 0a069810e605f3d5486bfea489164dba46647614
-git apply --check /path/to/llama.cpp-b13005-sr950-hyper-v14.9.patch
-git apply /path/to/llama.cpp-b13005-sr950-hyper-v14.9.patch
+git apply --check /path/to/llama.cpp-b13005-sr950-hyper-v15.0.patch
+git apply /path/to/llama.cpp-b13005-sr950-hyper-v15.0.patch
 
 cmake -S . -B build-hyper \
   -DCMAKE_BUILD_TYPE=Release \

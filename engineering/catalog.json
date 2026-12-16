@@ -10,7 +10,7 @@
   "counts": {
     "evidence": 3706,
     "notes": 121,
-    "patch": 282,
+    "patch": 283,
     "source": 2257
   },
   "artifacts": [
@@ -44462,6 +44462,13 @@
       "kind": "patch",
       "snapshot": "legacy",
       "sha256": "088923ca3b960b85db3c4a007a0bf1da3d4632fd46c56aafa1cc14c37e6437f6",
+      "filtered": false
+    },
+    {
+      "path": "patches/llama.cpp-b13005-sr950-hyper-v15.0.patch",
+      "kind": "patch",
+      "snapshot": "legacy",
+      "sha256": "7965ca10a520059f127b4d596c877fa3748770e739780c3dc8b1b20ebbddbf12",
       "filtered": false
     },
     {

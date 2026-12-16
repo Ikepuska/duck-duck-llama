@@ -1,6 +1,6 @@
-# SR950 Hyper v14.8 Environment Variable & Runtime Control Reference
+# SR950 Hyper v15.0 Environment Variable & Runtime Control Reference
 
-This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v14.8.patch`](../patches/llama.cpp-b13005-sr950-hyper-v14.8.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in via environment variables so stock `llama.cpp` behavior stays intact when unset.
+This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v15.0.patch`](../patches/llama.cpp-b13005-sr950-hyper-v15.0.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in via environment variables so stock `llama.cpp` behavior stays intact when unset.
 
 For ready-to-run combinations, see the launchers in [`profiles/`](../profiles/README.md).
 
@@ -66,6 +66,9 @@ All `x16` kernels below are verified bit-exact (`max_diff = 0.000e+00`) against 
 | `GGML_CPU_FA_GQA_PACKED` / `GGML_CPU_FA_GQA_KBLOCK` | `1` / `1` | Enables L1-blocked and register-transposed K tiles inside `FA_GQA`. |
 | `GGML_CPU_FA_GQA_FUSED` / `GGML_CPU_FA_GQA_FUSED_MIN_KV` | `3` / `64` | Fused softmax + V accumulation path when KV length ≥ 64. |
 | `GGML_CPU_FA_GQA_TWO_SEG` | `1` | Zero-copy two-segment shared-raw `FA_GQA` for DeepSeek-V4.1 hybrid sliding+global caches (eliminates 38 `REPEAT` + 38 `CONCAT` nodes). |
+| `GGML_CPU_FA_GQA_TWO_SEG_IDX` | `1` | Indexed two-segment sparse prefill `FA_GQA` (`ggml_flash_attn_ext_two_seg_idx`, Hyper v15.0): caches per-`topk_src` sorted indices (`8×` vs `38×`) and gathers directly from strided F16 `comp_all`, cutting 16K–32K sparse prefill `4.35×–4.64×` with flat $O(1)$ scaling. |
+| `GGML_CPU_DSV41_INDEXER_TP` | `1` | Shards DeepSeek-V4.1's 32 `LIGHTNING_INDEXER` heads across all NUMA sockets (`8/socket` on 4-socket hosts, Hyper v15.0), cutting 32K decode indexer latency `4.07×` and 32K chunked prefill `2.47×`. |
+| `GGML_CPU_DSV41_CAND_PREMASK` | `1` | Builds FP16 `cand_kq_mask` once at layer 24 for DeepSeek-V4.1 layers `24..36` before `LIGHTNING_INDEXER` (Hyper v15.0), allowing masked 32-key tiles to skip in one AVX-512 instruction. |
 | `GGML_CPU_FA_GQA_SPARSE` | `1` | Zero-allocation AVX-512BW sparse DSA column compaction ($O(n_{\text{vis}})$ instead of $O(n_{\text{kv}})$, up to 4.7× faster at 21K context). |
 | `LLAMA_DSV41_SPARSE` | `1` | Enables sparse-attention fast path on DeepSeek-V4.1. |
 | `GGML_CPU_HC_MIXES_FUSED` | `1` | Fuses DeepSeek-V4 hyper-connection mixing micro-ops (−640 barriers/step). |
