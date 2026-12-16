@@ -6,6 +6,7 @@ Start with the [selected results](../docs/results.md) for measurements with thei
 
 | Report | What it records |
 | --- | --- |
+| [Lossless MXFP4 vs. pruned Q2_K/Q3_K (3-way study, 2026-12-15)](lossless-mxfp4-vs-pruned-q2k-20261215.md) | Head-to-head 44-task unsaturated public benchmark proof (`SimpleQA`, `SuperGPQA-Hard`, `BBEH`, `AIME/HMMT 2026`, `BigCodeBench-Hard` + writing/LoRA) comparing lossless `MXFP4` DeepSeek-V4.1-Flash-1214 (AA 41: `17/40`, `55.8 min`), lossless `MXFP4` Amazon Ergo 1.1T (AA 38: `12/40`, `235.3 min`), and 37%-pruned `Q2_K/Q3_K` Kimi-K3.1-Pro (`7/40`, `186.0 min`) |
 | [SR950 model profiles](sr950-model-profiles.md) | Early GLM Full/Flash and Qwen profiles, with later corrections and unreproduced replay rates identified |
 | [Qwen 27B CPU-NUMA](qwen38-27b-cpu-numa.md) | The earlier model's placement, thread, collective, and speculative sweeps |
 | [Qwen Flash Next NUMA](qwen38-flash-next-numa.md) | Progress from node-local execution to four CPU-NUMA devices, and failed MTP/placement arms |
