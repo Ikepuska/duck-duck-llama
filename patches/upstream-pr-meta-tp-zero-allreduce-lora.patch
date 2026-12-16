@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
-index 815488f..7895c40 100644
+index 815488f..cd4e6e4 100644
 --- a/ggml/src/ggml-backend-meta.cpp
 +++ b/ggml/src/ggml-backend-meta.cpp
 @@ -2026,6 +2026,7 @@ struct ggml_backend_meta_context {
@@ -18,11 +18,11 @@ index 815488f..7895c40 100644
 +                // Chain of linear ops on a PARTIAL tensor (returns false at the end of the graph):
 +                //   - MUL with MIRRORED src[1]: s * sum_j(p_j) == sum_j(s * p_j)
 +                //   - pure SCALE (bias == 0):   s * sum_j(p_j) == sum_j(s * p_j)
-+                //   - low-rank MIRRORED weight MUL_MAT (LoRA B, r <= 64): B @ sum_j(p_j) == sum_j(B @ p_j)
++                //   - low-rank MIRRORED weight MUL_MAT / MUL_MAT_ID (LoRA B, r <= 64): B @ sum_j(p_j) == sum_j(B @ p_j)
                  auto absorb_muls = [&]() -> bool {
                      while (true) {
                          skip_unrelated();
-@@ -2318,6 +2322,21 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+@@ -2318,6 +2322,25 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
                              id++;
                              idr = id;
                              n_used = ggml_node_get_use_count(cgraph, id);
@@ -32,7 +32,11 @@ index 815488f..7895c40 100644
 +                            id++;
 +                            idr = id;
 +                            n_used = ggml_node_get_use_count(cgraph, id);
-+                        } else if (next->op == GGML_OP_MUL_MAT && next->src[1] == node && n_used == 1 &&
++                        } else if ((next->op == GGML_OP_MUL_MAT ||
++                                    (next->op == GGML_OP_MUL_MAT_ID &&
++                                     next->src[2] != nullptr &&
++                                     ggml_backend_meta_get_split_state(next->src[2], false).axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED)) &&
++                                next->src[1] == node && n_used == 1 &&
 +                                next->type == GGML_TYPE_F32 &&
 +                                next->src[0] != nullptr && next->src[0]->op == GGML_OP_NONE &&
 +                                next->src[0]->ne[0] <= 64 &&
@@ -44,7 +48,7 @@ index 815488f..7895c40 100644
                          } else {
                              return true;
                          }
-@@ -2375,62 +2394,73 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+@@ -2375,62 +2398,73 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
                  return idr;
              };
  
@@ -144,7 +148,7 @@ index 815488f..7895c40 100644
 +                                return i_cur;
 +                            }
                          }
-+                        i_cur = i_other_delayed + 1;
++                        i_cur = get_i_delayed_branch(i_other_delayed + 1);
 +                        fused_more = true;
 +                        break;
 +                    }
@@ -163,7 +167,7 @@ index 815488f..7895c40 100644
              int i_start = 0;
              for (int i = 0; i < cgraph->n_nodes; i++) {
                  ggml_tensor * node = cgraph->nodes[i];
-@@ -2447,6 +2477,12 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+@@ -2447,6 +2481,12 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
                  }
  
                  const int i_delayed = get_i_delayed(i);
@@ -176,7 +180,7 @@ index 815488f..7895c40 100644
  
                  // If we can delay the AllReduce we need to consider the interaction with zero-sized tensor slices.
                  // A backend with such a slice would normally have valid data after participating in the AllReduce with a node that has
-@@ -2694,7 +2730,7 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
+@@ -2694,7 +2734,7 @@ static enum ggml_status ggml_backend_meta_graph_compute(ggml_backend_t backend,
              }
          }
  

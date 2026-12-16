@@ -19,6 +19,9 @@ b9da96ae5a078e3223c781d94cc7a2751d0e580f965bba5768f10d1e9a45f68d  llama.cpp-a302
 7d7155eceea55441f6f7d716ddd826be3d33ef1f8b6b23917764bb54036468d8  llama.cpp-a302733-glm-sr950.patch
 d58d906379135d859aa14d426240265fcf25f66bcac8cce183d5cff78947891e  llama.cpp-b13005-sr950-hyper-v14.5.patch
 52b572fb69666e357bcf936373be16a47b8c57c2f669ea117b1b5f78c0052c75  llama.cpp-b13005-sr950-hyper-v14.6.patch
+6a7038c08766839302a5a7c22832018a020b5629b837b4392cceab8d73eec713  llama.cpp-b13005-sr950-hyper-v14.7.patch
+3742a047d72a2092a7062a221d1eb25a825722e1897df3a32325bb4c0cc5bae4  llama.cpp-b13005-sr950-hyper-v14.8.patch
+088923ca3b960b85db3c4a007a0bf1da3d4632fd46c56aafa1cc14c37e6437f6  llama.cpp-b13005-sr950-hyper-v14.9.patch
 73596f7557f0e9fd46f2103e672a0c7a01c55430c75149dcc3e495265bb9766b  llama.cpp-b249-cpu-numa.patch
 d95657d1ed4b91cc3ba3a5329bd5bcb2ee1512f00d1b4aa4b37883059d1332fd  llama.cpp-b249-qwen4exp-mtp.patch
 fa4d26cd2d4acae56c5ebd39141cc6c7f156314584b694f2e01fd13cd55bdabb  meta-backend-small-uploads-blocking-dispatch.patch
@@ -34,6 +37,4 @@ cf4b4078c48a2adb6d9b03008ef2809380866bfbefa9538c94f8f0f117ca100a  qwen4exp-poole
 97284a0fa05b3b7ca69907dae0ac414eb1919cec006c238d0466c2cabc638daf  topk-linear-selection.patch
 4901bb34c910d2e5c4e0d71effb2a78fb3eb3b8e1b3e76fec0920f61ef0e1bcc  topk-select-tie-fallback.patch
 d27b0423d30814065c05d017c8dccfb61f4df3e645b226a89b111551581a0b2d  upstream-cpu-fattn-f32-accumulate.patch
-6a7038c08766839302a5a7c22832018a020b5629b837b4392cceab8d73eec713  llama.cpp-b13005-sr950-hyper-v14.7.patch
-3742a047d72a2092a7062a221d1eb25a825722e1897df3a32325bb4c0cc5bae4  llama.cpp-b13005-sr950-hyper-v14.8.patch
-e81ca803b5dae3d0a9507796b2f021d891f7913a38879cec0a95feb93d55975d  upstream-pr-meta-tp-zero-allreduce-lora.patch
+c6a53df684535940af7b8525b9996c9d68c78592cd25999cf2eb0d7b5fa1a1fb  upstream-pr-meta-tp-zero-allreduce-lora.patch
