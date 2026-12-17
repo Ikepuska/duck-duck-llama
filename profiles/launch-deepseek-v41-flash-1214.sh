@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DeepSeek-V4.1-Flash-1214 (or 1017) on a 4-socket AVX-512 VNNI CPU host
-# using the SR950 Hyper v15.0 engine (llama.cpp-b13005-sr950-hyper-v15.0.patch).
+# using the SR950 Hyper v15.1 engine (llama.cpp-b13005-sr950-hyper-v15.1.patch).
 #
 # Reference configuration (4x Xeon Gold 6242, 64 physical cores, 755 GiB DDR4):
 #   - Main weights: lossless native MXFP4 routed experts + Q8_0 trunk (e.g. UD-Q4_K_XL)
@@ -135,20 +135,22 @@ export GGML_CPU_FA_GQA_TWO_SEG_IDX="${GGML_CPU_FA_GQA_TWO_SEG_IDX:-1}"
 export GGML_CPU_FA_GQA_SPARSE="${GGML_CPU_FA_GQA_SPARSE:-1}"
 export GGML_CPU_DSV41_INDEXER_TP="${GGML_CPU_DSV41_INDEXER_TP:-1}"
 export GGML_CPU_DSV41_CAND_PREMASK="${GGML_CPU_DSV41_CAND_PREMASK:-1}"
+export GGML_CPU_DSV41_FAST_GATHER="${GGML_CPU_DSV41_FAST_GATHER:-1}"
 export GGML_CPU_HC_MIXES_FUSED="${GGML_CPU_HC_MIXES_FUSED:-1}"
 export GGML_LOAD_EVICT_PAGECACHE=1
 export LLAMA_DSV41_SPARSE=1
-export LLAMA_ARG_CACHE_RAM="${CACHE_RAM:-12288}"
+export LLAMA_ARG_CACHE_RAM="${CACHE_RAM:-16384}"
 
 # Strictly exact (tree_margin=1.0) 4-beam Markov-tree DSpark speculation
+# Physical MoE marginal verify cost calibration (0.20/0.22 matches real T(4)/T(1) ~= 1.75x!)
 export GGML_DSPARK_TREE="${GGML_DSPARK_TREE:-1}"
 export GGML_DSPARK_TREE_SIZE="${GGML_DSPARK_TREE_SIZE:-16}"
 export GGML_DSPARK_BEAMS="${GGML_DSPARK_BEAMS:-4}"
-export GGML_DSPARK_COST_ALPHA="${GGML_DSPARK_COST_ALPHA:-0.05}"
-export GGML_DSPARK_COST_ALPHA_HI="${GGML_DSPARK_COST_ALPHA_HI:-0.08}"
+export GGML_DSPARK_COST_ALPHA="${GGML_DSPARK_COST_ALPHA:-0.20}"
+export GGML_DSPARK_COST_ALPHA_HI="${GGML_DSPARK_COST_ALPHA_HI:-0.22}"
 export GGML_DSPARK_CTL="${DSPARK_CTL:-/tmp/sr950_hyper_dsv41_dspark_ctl}"
 if [ ! -f "$GGML_DSPARK_CTL" ]; then
-  echo "0.05 8 0.20 10 0.08 1.0 1 0.25" > "$GGML_DSPARK_CTL"
+  echo "0.20 8 0.20 10 0.22 1.0 1 0.25" > "$GGML_DSPARK_CTL"
 fi
 
 exec "$LLAMA_SERVER" \
@@ -163,7 +165,7 @@ exec "$LLAMA_SERVER" \
   -ngl 999 \
   -t "$THREADS" \
   --threads-batch "$THREADS" \
-  -c "${CTX_SIZE:-131072}" \
+  -c "${CTX_SIZE:-262144}" \
   -b "${BATCH:-2048}" \
   -ub "${UBATCH:-1024}" \
   -np "${NP:-1}" \
