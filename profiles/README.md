@@ -2,9 +2,9 @@
 
 Profiles connect a model, quantization, source tree, runtime libraries, and launch settings. They capture measured configurations on the four-socket Xeon host; performance and memory requirements must be rechecked on another machine.
 
-## SR950 Hyper v15.1 launchers (`b13005`)
+## SR950 Hyper v15.3 launchers (`b13005`)
 
-These parameterized shell launchers target the unified [`llama.cpp-b13005-sr950-hyper-v15.1.patch`](../patches/llama.cpp-b13005-sr950-hyper-v15.1.patch) build and take all paths from environment variables (`LLAMA_SERVER`, `MODEL`, plus optional `ENGRAM`, `DRAFT`, `MMPROJ`, and `LORA_SPEC`). Default bind address is `127.0.0.1:8080`. Pass `--check` as the first argument to validate GGUF metadata with [`tools/check_gguf.py`](../tools/check_gguf.py) before starting the server.
+These parameterized shell launchers target the unified [`llama.cpp-b13005-sr950-hyper-v15.3.patch`](../patches/llama.cpp-b13005-sr950-hyper-v15.3.patch) build and take all paths from environment variables (`LLAMA_SERVER`, `MODEL`, plus optional `ENGRAM`, `DRAFT`, `MMPROJ`, and `LORA_SPEC`). Default bind address is `127.0.0.1:8080`. Pass `--check` as the first argument to validate GGUF metadata with [`tools/check_gguf.py`](../tools/check_gguf.py) before starting the server.
 
 | Launcher | Model and stack | Guide |
 | --- | --- | --- |
