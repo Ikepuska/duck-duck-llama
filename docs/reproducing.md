@@ -17,7 +17,7 @@ The same scope runs in [GitHub Actions](../.github/workflows/verify.yml). The CP
 
 ## 2. Reconstruct the right source tree
 
-### Current flagship line: SR950 Hyper v15.4 (`llama.cpp` `b13005`, single patch)
+### Current flagship line: SR950 Hyper v15.5 (`llama.cpp` `b13005`, single patch)
 
 For DeepSeek-V4.1-Flash (`748B-A16B`, `1017` / `1214`, up to **`256K` native lossless `f16` KV**), `Kimi-K3.1-Pro-General` (`1.76T` expert-pruned derivative of Moonshot's `2.8T` checkpoint, retaining full `~104–105B` active/token), and Qwen4-35B-A3B on any 2-, 4-, or 8-socket Linux AVX-512 VNNI host, reconstruct the engine directly from upstream `ggml-org/llama.cpp` tag `b13005` (`0a069810e605f3d5486bfea489164dba46647614`) with a single patch:
 
@@ -25,8 +25,8 @@ For DeepSeek-V4.1-Flash (`748B-A16B`, `1017` / `1214`, up to **`256K` native los
 PROJECT_ROOT="$PWD"
 git clone https://github.com/ggml-org/llama.cpp.git /path/to/llama-hyper-work
 git -C /path/to/llama-hyper-work checkout --detach 0a069810e605f3d5486bfea489164dba46647614
-git -C /path/to/llama-hyper-work apply --check "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v15.4.patch"
-git -C /path/to/llama-hyper-work apply "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v15.4.patch"
+git -C /path/to/llama-hyper-work apply --check "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v15.5.patch"
+git -C /path/to/llama-hyper-work apply "$PROJECT_ROOT/patches/llama.cpp-b13005-sr950-hyper-v15.5.patch"
 
 cmake -S /path/to/llama-hyper-work -B /path/to/llama-hyper-work/build-hyper \
   -DCMAKE_BUILD_TYPE=Release \
@@ -37,7 +37,7 @@ cmake -S /path/to/llama-hyper-work -B /path/to/llama-hyper-work/build-hyper \
 cmake --build /path/to/llama-hyper-work/build-hyper -j --target llama-server
 ```
 
-Verify the Hyper v15.4 fused MoE-down suite, Hyper v15.2–v15.3 suite, Hyper v15.1 kernel/fusion suite, v15.0 sparse prefill & 4-socket indexer, and v14.5–v14.9 `x16` / META TP LoRA paths with [`tools/test_hyper_v154_moe_down.cpp`](../tools/test_hyper_v154_moe_down.cpp) (`7/7` cases, `ggml_cpu_init()`, nonzero & finite asserts), [`tools/test_hyper_v153_kernels.cpp`](../tools/test_hyper_v153_kernels.cpp) (`13/13` cases), [`tools/test_hyper_v151_kernels.cpp`](../tools/test_hyper_v151_kernels.cpp) (`25/25` cases), [`tools/test_hyper_v150_sparse_prefill.cpp`](../tools/test_hyper_v150_sparse_prefill.cpp), [`tools/test_hyper_v150_meta_indexer.cpp`](../tools/test_hyper_v150_meta_indexer.cpp), [`tools/test_hyper_v149_x16.cpp`](../tools/test_hyper_v149_x16.cpp), [`tools/test_hyper_v149_meta_lora.cpp`](../tools/test_hyper_v149_meta_lora.cpp), and [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp). Configure `DEVICES`, `TENSOR_SPLIT`, and `THREADS` for your server using [hardware sizing & deployment](hardware-sizing-and-deployment.md) and [`profiles/`](../profiles/README.md).
+Verify the Hyper v15.5 bit-exact prefill/fusion suite, Hyper v15.4 fused MoE-down suite, Hyper v15.2–v15.3 suite, Hyper v15.1 kernel/fusion suite, v15.0 sparse prefill & 4-socket indexer, and v14.5–v14.9 `x16` / META TP LoRA paths with [`tools/test_hyper_v155_kernels.cpp`](../tools/test_hyper_v155_kernels.cpp) (`10/10` bit-exact cases, `ggml_cpu_init()`, nonzero & finite asserts), [`tools/test_hyper_v154_moe_down.cpp`](../tools/test_hyper_v154_moe_down.cpp) (`7/7` cases), [`tools/test_hyper_v153_kernels.cpp`](../tools/test_hyper_v153_kernels.cpp) (`13/13` cases), [`tools/test_hyper_v151_kernels.cpp`](../tools/test_hyper_v151_kernels.cpp) (`25/25` cases), [`tools/test_hyper_v150_sparse_prefill.cpp`](../tools/test_hyper_v150_sparse_prefill.cpp), [`tools/test_hyper_v150_meta_indexer.cpp`](../tools/test_hyper_v150_meta_indexer.cpp), [`tools/test_hyper_v149_x16.cpp`](../tools/test_hyper_v149_x16.cpp), [`tools/test_hyper_v149_meta_lora.cpp`](../tools/test_hyper_v149_meta_lora.cpp), and [`tools/test_hyper_v145_x16.cpp`](../tools/test_hyper_v145_x16.cpp). Configure `DEVICES`, `TENSOR_SPLIT`, and `THREADS` for your server using [hardware sizing & deployment](hardware-sizing-and-deployment.md) and [`profiles/`](../profiles/README.md).
 
 ### Historical September 2026 source bundles
 
