@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DeepSeek-V4.1-Flash-1214 (or 1017) on a 4-socket AVX-512 VNNI CPU host
-# using the SR950 Hyper v15.3 engine (llama.cpp-b13005-sr950-hyper-v15.3.patch).
+# using the SR950 Hyper v15.4 engine (llama.cpp-b13005-sr950-hyper-v15.4.patch).
 #
 # Reference configuration (4x Xeon Gold 6242, 64 physical cores, 755 GiB DDR4):
 #   - Main weights: lossless native MXFP4 routed experts + Q8_0 trunk (e.g. UD-Q4_K_XL)
@@ -33,6 +33,13 @@ ENGRAM="${ENGRAM:-}"
 MMPROJ="${MMPROJ:-}"
 DRAFT="${DRAFT:-}"
 LORA_SPEC="${LORA_SPEC:-}"
+SLOT_SAVE_PATH="${SLOT_SAVE_PATH:-}"
+
+SLOT_SAVE_ARGS=()
+if [ -n "$SLOT_SAVE_PATH" ]; then
+  mkdir -p "$SLOT_SAVE_PATH"
+  SLOT_SAVE_ARGS=(--slot-save-path "$SLOT_SAVE_PATH")
+fi
 
 PLE_ARGS=()
 if [ -n "$ENGRAM" ]; then
@@ -133,6 +140,7 @@ export GGML_CPU_FA_GQA_FUSED_MIN_KV="${GGML_CPU_FA_GQA_FUSED_MIN_KV:-64}"
 export GGML_CPU_FA_GQA_TWO_SEG="${GGML_CPU_FA_GQA_TWO_SEG:-1}"
 export GGML_CPU_FA_GQA_TWO_SEG_IDX="${GGML_CPU_FA_GQA_TWO_SEG_IDX:-1}"
 export GGML_CPU_FA_GQA_H16="${GGML_CPU_FA_GQA_H16:-1}"
+export GGML_CPU_FUSED_MOE_DOWN="${GGML_CPU_FUSED_MOE_DOWN:-1}"
 export GGML_CPU_FA_GQA_SPARSE="${GGML_CPU_FA_GQA_SPARSE:-1}"
 export GGML_CPU_DSV41_INDEXER_TP="${GGML_CPU_DSV41_INDEXER_TP:-1}"
 export GGML_CPU_DSV41_CAND_PREMASK="${GGML_CPU_DSV41_CAND_PREMASK:-1}"
@@ -181,6 +189,7 @@ exec "$LLAMA_SERVER" \
   --host "${HOST:-127.0.0.1}" \
   --port "${PORT:-8080}" \
   "${MMPROJ_ARGS[@]}" \
+  "${SLOT_SAVE_ARGS[@]}" \
   "${SPEC_ARGS[@]}" \
   "${LORA_ARGS[@]}" \
   "$@"

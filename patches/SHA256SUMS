@@ -25,6 +25,7 @@ d58d906379135d859aa14d426240265fcf25f66bcac8cce183d5cff78947891e  llama.cpp-b130
 7965ca10a520059f127b4d596c877fa3748770e739780c3dc8b1b20ebbddbf12  llama.cpp-b13005-sr950-hyper-v15.0.patch
 262fc2098aa281f34eceda1258cdd0c7c5e2586f9a053d9b2ed5dfd0b687d36e  llama.cpp-b13005-sr950-hyper-v15.1.patch
 f0caae5e7b86108536557785767af9bc11e2e8875b883ff6eab32e081408ad6d  llama.cpp-b13005-sr950-hyper-v15.3.patch
+4e450321710469e7eb65a38bbcd8dd7a009151ba79f181272cab35cc14026c9c  llama.cpp-b13005-sr950-hyper-v15.4.patch
 73596f7557f0e9fd46f2103e672a0c7a01c55430c75149dcc3e495265bb9766b  llama.cpp-b249-cpu-numa.patch
 d95657d1ed4b91cc3ba3a5329bd5bcb2ee1512f00d1b4aa4b37883059d1332fd  llama.cpp-b249-qwen4exp-mtp.patch
 fa4d26cd2d4acae56c5ebd39141cc6c7f156314584b694f2e01fd13cd55bdabb  meta-backend-small-uploads-blocking-dispatch.patch

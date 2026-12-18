@@ -1,6 +1,6 @@
-# SR950 Hyper v15.3 Environment Variable & Runtime Control Reference
+# SR950 Hyper v15.4 Environment Variable & Runtime Control Reference
 
-This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v15.3.patch`](../patches/llama.cpp-b13005-sr950-hyper-v15.3.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in or cleanly toggleable via environment variables so stock `llama.cpp` behavior stays intact when disabled.
+This reference documents the primary runtime knobs exposed by [`patches/llama.cpp-b13005-sr950-hyper-v15.4.patch`](../patches/llama.cpp-b13005-sr950-hyper-v15.4.patch) against upstream `ggml-org/llama.cpp` `b13005`. All experimental optimizations are opt-in or cleanly toggleable via environment variables so stock `llama.cpp` behavior stays intact when disabled.
 
 For ready-to-run combinations, see the launchers in [`profiles/`](../profiles/README.md).
 
@@ -78,6 +78,8 @@ All `x16` kernels below are verified bit-exact (`max_diff = 0.000e+00`) against 
 | `GGML_CPU_FA_GQA_SPARSE` | `1` | Zero-allocation AVX-512BW sparse DSA column compaction ($O(n_{\text{vis}})$ instead of $O(n_{\text{kv}})$, up to 4.7× faster at 21K context). |
 | `LLAMA_DSV41_SPARSE` | `1` | Enables sparse-attention fast path on DeepSeek-V4.1. |
 | `GGML_CPU_HC_MIXES_FUSED` | `1` | Fuses DeepSeek-V4 hyper-connection mixing micro-ops (−640 barriers/step). |
+| `GGML_CPU_FUSED_MOE_DOWN` | `1` (default on) | Fuses `MUL_MAT_ID(ffn_down_exps) + CUSTOM(moe_weighted_sum / ffn_moe_out)` inside `tensor_traits_x16` (Hyper v15.4): eliminates the `120 MiB/layer` intermediate tensor write+read (`9.6–14.4 GiB` DRAM traffic per 1,024-tok prefill ubatch) and `40` threadpool barriers/step via disjoint 16-row-aligned slices, once-per-expert parallel `MXFP4` `ypk` packing (`GGML_CPU_FUSED_MOE_DOWN_PREPK=1`), L2-resident (`<= 768 KiB`) accumulators with NT `_mm512_stream_ps` write-out (`GGML_CPU_FUSED_MOE_DOWN_NT=1`), and in-register AVX-512 weighted FMA epilogues (`1.16×–1.23×` bit-exact on 5-tok verify, `1.20×–1.22×` on 1,024-tok prefill, `max_abs <= 2.38e-7`). Safely skips 3D MoE LoRAs via `ggml_can_fuse_subgraph` consumer checks while fusing 2D LoRAs cleanly. |
+| `SLOT_SAVE_PATH` (`--slot-save-path`) | Optional NVMe dir | Enables `llama-server` persistent KV/hybrid-state snapshots (`POST /slots/0?action=save|restore|erase`) so long-context (50K–256K) agent workspaces survive restarts and restore in seconds. |
 
 ---
 
